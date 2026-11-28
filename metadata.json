@@ -1,0 +1,6 @@
+{
+  "name": "FSD Web Studio",
+  "description": "FSD Web Studio builds modern websites, e-commerce platforms, UI/UX systems, and custom web applications that grow your business.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
