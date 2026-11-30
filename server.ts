@@ -862,7 +862,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/inquiries', (req, res) => {
+  app.post('/api/inquiries', async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
     const email = typeof body.email === 'string' ? body.email.trim().slice(0, 160) : '';
@@ -920,10 +920,49 @@ async function startServer() {
     store.inquiries.push(inquiry);
     writeStore(store);
 
+    let emailSent = false;
+    const resendApiKey = process.env.RESEND_API_KEY?.trim();
+    if (resendApiKey) {
+      try {
+        const emailText = [
+          `New Project Order [${orderCode}]`,
+          '',
+          `Name: ${name}`,
+          `Email: ${email}`,
+          `WhatsApp: ${whatsapp}`,
+          `Business: ${businessName}`,
+          `Project Type: ${projectType}`,
+          `Budget: ${budget}`,
+          `Key Features: ${selectedScopes.join(', ') || 'Standard'}`,
+          '',
+          'Project Description:',
+          description,
+        ].join('\n');
+
+        const emailRes = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${resendApiKey}`,
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL?.trim() || 'FSD Web Studio <onboarding@resend.dev>',
+            to: [RECIPIENT_EMAIL],
+            reply_to: email,
+            subject: `New Order [${orderCode}] — ${projectType} (${businessName})`,
+            text: emailText,
+          }),
+        });
+        emailSent = emailRes.ok;
+      } catch {
+        emailSent = false;
+      }
+    }
+
     res.status(201).json({
       ok: true,
       orderCode,
-      emailSent: false,
+      emailSent,
       recipientEmail: RECIPIENT_EMAIL,
     });
   });

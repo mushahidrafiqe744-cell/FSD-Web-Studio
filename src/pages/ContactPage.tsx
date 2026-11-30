@@ -47,6 +47,7 @@ interface InquiryErrors {
 interface OrderResult {
   orderCode: string;
   emailSent: boolean;
+  emailNotice?: string;
   recipientEmail: string;
 }
 
@@ -188,35 +189,77 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/inquiries', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      const contentType = res.headers.get('content-type') || '';
-      const isJson = contentType.includes('application/json');
-      const payload = isJson ? await res.json().catch(() => ({})) : {};
+      let orderCode = `FSD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      let emailSent = false;
+      let emailNotice: string | undefined;
+      let recipientEmail = STUDIO_INFO.email;
 
-      // On Express validation/server error with JSON response
-      if (!res.ok && res.status === 400 && isJson && payload.error) {
-        setSubmitError(payload.error);
-        return;
+      try {
+        const res = await fetch('/api/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(formData),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        const isJson = contentType.includes('application/json');
+        const payload = isJson ? await res.json().catch(() => ({})) : {};
+
+        if (!res.ok && res.status === 400 && isJson && payload.error) {
+          setSubmitError(payload.error);
+          return;
+        }
+
+        if (res.ok && payload.orderCode) {
+          orderCode = payload.orderCode;
+        }
+        if (res.ok && payload.recipientEmail) {
+          recipientEmail = payload.recipientEmail;
+        }
+        emailSent = Boolean(res.ok && payload.emailSent);
+      } catch {
+        // Express backend unavailable (e.g. static Vercel host) - proceed with direct email delivery
       }
 
-      // If Express backend responded OK, use server orderCode; otherwise fall back cleanly for static hosting (e.g. Vercel)
-      const fallbackCode = `FSD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      if (!emailSent) {
+        try {
+          const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(recipientEmail)}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              _subject: `New Order [${orderCode}] — ${formData.projectType} (${formData.businessName})`,
+              _replyto: formData.email,
+              _template: 'table',
+              _captcha: 'false',
+              Order_Reference: orderCode,
+              Client_Name: formData.name,
+              Client_Email: formData.email,
+              WhatsApp: formData.whatsapp,
+              Business_Name: formData.businessName,
+              Project_Type: formData.projectType,
+              Budget: formData.budget,
+              Key_Features: formData.selectedScopes.join(', ') || 'Standard',
+              Project_Description: formData.description,
+            }),
+          });
+          const fsPayload = await fsRes.json().catch(() => ({}));
+          if (fsRes.ok && (fsPayload.success === true || fsPayload.success === 'true')) {
+            emailSent = true;
+          } else if (typeof fsPayload.message === 'string' && fsPayload.message.trim()) {
+            emailNotice = fsPayload.message.trim();
+          }
+        } catch {
+          // Fallback to direct mailto / WhatsApp buttons below
+        }
+      }
+
       setOrderResult({
-        orderCode: (res.ok && payload.orderCode) || fallbackCode,
-        emailSent: Boolean(res.ok && payload.emailSent),
-        recipientEmail: (res.ok && payload.recipientEmail) || STUDIO_INFO.email,
-      });
-      setSubmittedData(formData);
-    } catch {
-      const fallbackCode = `FSD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-      setOrderResult({
-        orderCode: fallbackCode,
-        emailSent: false,
-        recipientEmail: STUDIO_INFO.email,
+        orderCode,
+        emailSent,
+        emailNotice,
+        recipientEmail,
       });
       setSubmittedData(formData);
     } finally {
@@ -387,18 +430,19 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
                           {orderResult?.emailSent ? (
                             <>
                               Your order for <span className="font-bold text-[#101B16]">{submittedData.projectType}</span>{' '}
-                              has been sent directly to{' '}
+                              has been emailed directly to{' '}
                               <span className="font-bold text-[#101B16]">{orderResult.recipientEmail}</span>. You can
                               also send a copy on WhatsApp or your email app below.
                             </>
                           ) : (
                             <>
                               Your order for <span className="font-bold text-[#101B16]">{submittedData.projectType}</span>{' '}
-                              is validated and saved. Send it directly via{' '}
+                              is validated and prepared for{' '}
                               <span className="font-bold text-[#101B16]">
                                 {orderResult?.recipientEmail || STUDIO_INFO.email}
-                              </span>{' '}
-                              or WhatsApp below.
+                              </span>
+                              {orderResult?.emailNotice ? ` (${orderResult.emailNotice})` : ''}. You can also send it
+                              instantly via your email app or WhatsApp below.
                             </>
                           )}
                         </p>

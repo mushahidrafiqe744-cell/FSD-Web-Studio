@@ -27,6 +27,146 @@ interface ProjectsPageProps {
   onResetProjects?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
+interface LiveGridBrowserViewportProps {
+  project: ProjectItem;
+  index: number;
+  onOpenLive: () => void;
+}
+
+const LiveGridBrowserViewport: React.FC<LiveGridBrowserViewportProps> = ({
+  project,
+  index,
+  onOpenLive,
+}) => {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = React.useState(380);
+  const [iframeLoaded, setIframeLoaded] = React.useState(false);
+  const [isHovered, setIsHovered] = React.useState(false);
+
+  const liveUrl = project.liveDemoUrl?.trim();
+
+  React.useEffect(() => {
+    if (!containerRef.current) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) {
+          setContainerWidth(entry.contentRect.width);
+        }
+      }
+    });
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const scale = Math.max(0.2, Math.min(0.45, containerWidth / 1280));
+
+  return (
+    <div className="flex flex-col">
+      {/* Browser Bar */}
+      <div className="h-8 px-3 bg-[#18181B] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 select-none">
+        <div className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+          <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+          <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+        </div>
+        <div className="flex-1 max-w-[190px] h-5 px-2 rounded-full bg-white/10 flex items-center justify-center overflow-hidden">
+          <span className="text-[9px] font-mono text-white/75 truncate">
+            {liveUrl ? liveUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '') : 'vercel.app'}
+          </span>
+        </div>
+        <span className="text-[9px] font-bold text-[#B9F6CA] font-mono">
+          #{index + 1}
+        </span>
+      </div>
+
+      {/* Live Website Homepage Viewport */}
+      <div
+        ref={containerRef}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onClick={onOpenLive}
+        role="button"
+        tabIndex={0}
+        aria-label={`Preview ${project.title} live website`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenLive();
+          }
+        }}
+        className="relative aspect-[16/10] w-full overflow-hidden bg-[#101B16] cursor-pointer"
+      >
+        <div
+          className="absolute inset-x-0 top-0 will-change-transform"
+          style={{
+            transform: liveUrl && isHovered ? 'translateY(-55%)' : 'translateY(0%)',
+            transitionProperty: 'transform',
+            transitionDuration: isHovered ? '5500ms' : '900ms',
+            transitionTimingFunction: isHovered
+              ? 'cubic-bezier(0.25, 0.1, 0.25, 1)'
+              : 'cubic-bezier(0.25, 1, 0.5, 1)',
+          }}
+        >
+          {liveUrl ? (
+            <div
+              style={{
+                width: '1280px',
+                height: '2000px',
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
+              }}
+              className="relative bg-white"
+            >
+              <iframe
+                src={liveUrl}
+                title={`${project.title} live preview`}
+                className={`w-full h-full border-0 bg-white transition-opacity duration-500 ${
+                  iframeLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+                loading="lazy"
+                sandbox="allow-scripts allow-same-origin allow-forms"
+                onLoad={() => setIframeLoaded(true)}
+              />
+              {!iframeLoaded && (
+                <div className="absolute inset-0 bg-[#101B16]">
+                  <StudioImage
+                    src={project.thumbnail}
+                    alt={project.title}
+                    fallbackTitle={project.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <StudioImage
+              src={project.thumbnail}
+              alt={project.title}
+              fallbackTitle={project.title}
+              className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+            />
+          )}
+        </div>
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-60 group-hover:opacity-25 transition-opacity"
+        />
+        <div className="pointer-events-none absolute top-3 left-3">
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-black/65 text-white backdrop-blur-md border border-white/15">
+            {project.category}
+          </span>
+        </div>
+        <div className="pointer-events-none absolute top-3 right-3">
+          <span className="font-mono text-xs font-bold text-[#B9F6CA] bg-black/65 px-2 py-0.5 rounded-md border border-white/15">
+            {project.year || '2024'}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({
   onNavigate,
   onOpenProject,
@@ -131,45 +271,11 @@ export const ProjectsPage: React.FC<ProjectsPageProps> = ({
                   transition={{ duration: 0.25, ease: STUDIO_EASE }}
                   className="group flex flex-col h-full bg-white rounded-2xl overflow-hidden border border-[#101B16]/10 shadow-sm hover:shadow-[0_16px_36px_rgba(16,27,22,0.1)] transition-all duration-300"
                 >
-                  {/* Browser Bar */}
-                  <div className="h-8 px-3 bg-[#18181B] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 select-none">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
-                      <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
-                      <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                    </div>
-                    <div className="flex-1 max-w-[190px] h-5 px-2 rounded-full bg-white/10 flex items-center justify-center overflow-hidden">
-                      <span className="text-[9px] font-mono text-white/70 truncate">
-                        {project.liveDemoUrl ? project.liveDemoUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '') : 'vercel.app'}
-                      </span>
-                    </div>
-                    <span className="text-[9px] font-bold text-[#B9F6CA] font-mono">
-                      #{idx + 1}
-                    </span>
-                  </div>
-
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#101B16]">
-                    <StudioImage
-                      src={project.thumbnail}
-                      alt={project.title}
-                      fallbackTitle={project.title}
-                      className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60 group-hover:opacity-40 transition-opacity"
-                    />
-                    <div className="absolute top-3 left-3">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-black/60 text-white backdrop-blur-md border border-white/15">
-                        {project.category}
-                      </span>
-                    </div>
-                    <div className="absolute top-3 right-3">
-                      <span className="font-mono text-xs font-bold text-[#B9F6CA] bg-black/60 px-2 py-0.5 rounded-md border border-white/15">
-                        {project.year || '2024'}
-                      </span>
-                    </div>
-                  </div>
+                  <LiveGridBrowserViewport
+                    project={project}
+                    index={idx}
+                    onOpenLive={() => onOpenProject(project, 'live')}
+                  />
 
                   <div className="p-6 flex-1 flex flex-col justify-between">
                     <div>
