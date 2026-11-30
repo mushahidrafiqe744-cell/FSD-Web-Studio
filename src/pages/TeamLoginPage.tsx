@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowUpRight,
+  BarChart3,
   Check,
+  CheckSquare,
   Eye,
   EyeOff,
+  FileText,
   Inbox,
   Loader2,
   Lock,
@@ -19,6 +22,15 @@ import { buildWhatsAppUrl, STUDIO_INFO, TEAM_SPOTLIGHT_MEMBERS } from '../data/s
 import type { AdminStatus, InquiryRecord, PageId, TeamMember } from '../types';
 import { STUDIO_EASE, StudioImage } from '../components/MotionPrimitives';
 import { TeamRosterManager } from '../components/TeamRosterManager';
+
+const STUDIO_ADMIN_PORTRAIT = '/src/assets/images/team_portrait_mushahid_custom.png';
+
+const CAPABILITY_ITEMS = [
+  { label: 'Track Progress', icon: BarChart3 },
+  { label: 'Manage Tasks', icon: CheckSquare },
+  { label: 'Team Collaboration', icon: Users },
+  { label: 'Submit Reports', icon: FileText },
+] as const;
 
 interface TeamLoginPageProps {
   publicMembers: TeamMember[];
@@ -63,6 +75,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   onResetDefault,
   onNavigate,
 }) => {
+  const [loginMode, setLoginMode] = useState<'team' | 'admin'>('team');
   const [accountEmail, setAccountEmail] = useState('');
   const [passcode, setPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
@@ -73,9 +86,11 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const [authError, setAuthError] = useState('');
   const [activeTab, setActiveTab] = useState<'roster' | 'orders'>('roster');
   const passcodeInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   const isAuthenticated = Boolean(adminToken && adminStatus.authenticated);
   const needsInitialClaim = !adminStatus.envConfigured && !adminStatus.claimed;
+  const isStudioAdminMode = loginMode === 'admin';
 
   useEffect(() => {
     onRefreshAdminStatus();
@@ -85,7 +100,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const matchedMember = selectableMembers.find(
     (m) => m.fullName.trim().toLowerCase() === accountEmail.trim().toLowerCase()
   );
-  const displayName = accountEmail.trim() || 'Studio Team Lead';
+  const displayName = accountEmail.trim() || (isStudioAdminMode ? 'Studio Admin' : 'Studio Team Member');
   const activeIdentityLabel = matchedMember
     ? `${matchedMember.fullName} · ${matchedMember.jobTitle}`
     : `${displayName} · ${STUDIO_INFO.brandName}`;
@@ -142,11 +157,22 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     }
   };
 
-  const handleQuickAdminFill = () => {
+  const handleSelectStudioAdmin = () => {
     setAuthError('');
     setShowForgotHint(false);
+    setLoginMode('admin');
     setAccountEmail(STUDIO_INFO.email);
     passcodeInputRef.current?.focus();
+  };
+
+  const handleSelectTeamMemberMode = () => {
+    setAuthError('');
+    setShowForgotHint(false);
+    setLoginMode('team');
+    if (accountEmail.trim().toLowerCase() === STUDIO_INFO.email.toLowerCase()) {
+      setAccountEmail('');
+    }
+    emailInputRef.current?.focus();
   };
 
   if (isAuthenticated) {
@@ -348,18 +374,21 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
       aria-label="FSD Web Studio Team Login"
       className="relative min-h-[calc(100vh-4rem)] overflow-hidden pt-10 lg:pt-14 pb-0 flex flex-col justify-between"
       style={{
-        background: 'linear-gradient(135deg, #FCF8FF 0%, #EFE6FF 48%, #DEC8FF 100%)',
+        background: 'linear-gradient(135deg, #FCF8FF 0%, #EFE6FF 50%, #DFCAFF 100%)',
       }}
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
-          className="absolute -top-24 left-[22%] w-[480px] h-[540px] rotate-12 opacity-45"
+          className="absolute -top-20 left-[28%] w-[460px] h-[560px] rotate-12 opacity-50"
           style={{
-            background: 'linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(167,139,250,0.18) 100%)',
+            background: 'linear-gradient(180deg, rgba(255,255,255,0.7) 0%, rgba(167,139,250,0.2) 100%)',
           }}
         />
-        <div className="absolute -bottom-24 -left-24 w-[440px] h-[440px] rounded-full bg-[#C4B5FD]/40 blur-3xl" />
-        <div className="absolute top-1/3 right-[6%] w-[380px] h-[380px] rounded-full bg-[#A855F7]/20 blur-3xl" />
+        {isStudioAdminMode && (
+          <div className="absolute -bottom-32 -left-24 w-[420px] h-[360px] rounded-[55%] bg-gradient-to-tr from-[#5B21B6] via-[#6D28D9] to-[#8B5CF6] opacity-90 transition-opacity duration-300" />
+        )}
+        <div className="absolute -bottom-24 -left-24 w-[440px] h-[440px] rounded-full bg-[#C4B5FD]/35 blur-3xl" />
+        <div className="absolute top-1/3 right-[8%] w-[360px] h-[360px] rounded-full bg-[#A855F7]/20 blur-3xl" />
         <div className="hidden lg:grid grid-cols-4 gap-2.5 absolute top-8 right-8 opacity-35">
           {Array.from({ length: 12 }).map((_, i) => (
             <span key={i} className="w-1.5 h-1.5 rounded-full bg-[#6D28D9]" />
@@ -369,91 +398,156 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
       <div className="relative max-w-[1220px] w-full mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex items-end">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end w-full">
-          <motion.div
-            initial={{ opacity: 0, x: -16 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.45, ease: STUDIO_EASE }}
-            className="lg:col-span-7 flex flex-col justify-between pt-2"
-          >
-            <div className="relative max-w-xl pb-6 sm:pb-8">
-              <svg
-                aria-hidden="true"
-                width="136"
-                height="136"
-                viewBox="0 0 40 40"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className="hidden sm:block pointer-events-none absolute top-2 right-0 opacity-20"
-              >
-                <path d="M19.5 6L7 21.5H13.5L23 9.8L19.5 6Z" fill="#7C3AED" />
-                <path d="M24.2 11.4L14.5 23.5L19.2 28.5L28.8 16.5L24.2 11.4Z" fill="#6D28D9" />
-                <path d="M29.8 18.2L21.5 28.5H27.8L33 22L29.8 18.2Z" fill="#5B21B6" />
-              </svg>
+          <div className="lg:col-span-7 w-full">
+            <AnimatePresence mode="wait">
+              {isStudioAdminMode ? (
+                <motion.div
+                  key="studio-admin-view"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.3, ease: STUDIO_EASE }}
+                  className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end w-full"
+                >
+                  <div className="md:col-span-6 flex flex-col justify-between pb-10 lg:pb-16 space-y-6">
+                    <div>
+                      <div className="inline-flex items-center gap-2 text-xs font-bold text-[#5B21B6]">
+                        <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Studio Admin · {STUDIO_INFO.brandName}</span>
+                      </div>
 
-              <div className="inline-flex items-center gap-2 text-xs font-bold text-[#5B21B6]">
-                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Team Portal · {STUDIO_INFO.brandName}</span>
-              </div>
+                      <h1
+                        className="mt-3 font-display font-extrabold tracking-tight leading-[1.04] text-balance"
+                        style={{ fontSize: 'clamp(2.15rem, 3.8vw, 3.25rem)' }}
+                      >
+                        <span className="block text-[#111827]">{STUDIO_INFO.brandName}</span>
+                        <span className="block text-[#5B21B6] mt-0.5">Team Login</span>
+                      </h1>
 
-              <h1
-                className="mt-3 font-display font-extrabold tracking-tight leading-[1.04] text-balance"
-                style={{ fontSize: 'clamp(2.25rem, 4.1vw, 3.45rem)' }}
-              >
-                <span className="block text-[#111827]">{STUDIO_INFO.brandName}</span>
-                <span className="block text-[#5B21B6] mt-0.5">Team Login</span>
-              </h1>
+                      <p className="mt-4 text-sm text-[#374151] leading-relaxed max-w-sm">
+                        Access your team dashboard, submit reports, track tasks and work together efficiently.
+                      </p>
 
-              <p className="mt-4 text-sm sm:text-base text-[#374151] leading-relaxed max-w-md">
-                Access your team dashboard, submit reports, track orders and work together efficiently.
-              </p>
-            </div>
+                      <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 max-w-sm">
+                        {CAPABILITY_ITEMS.map(({ label, icon: Icon }) => (
+                          <div key={label} className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-lg bg-white/90 border border-[#5B21B6]/15 text-[#5B21B6] flex items-center justify-center shrink-0 shadow-xs">
+                              <Icon className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <span className="text-xs font-semibold text-[#1F2937] leading-tight">{label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
 
-            <div className="relative w-full pt-2">
-              <div className="relative grid grid-cols-6 items-end w-full h-[210px] sm:h-[280px] lg:h-[340px] select-none">
-                {TEAM_SPOTLIGHT_MEMBERS.map((member, idx) => {
-                  const isSelected = accountEmail.trim().toLowerCase() === member.name.trim().toLowerCase();
-                  const heightClass =
-                    idx === 2 || idx === 3
-                      ? 'h-[98%]'
-                      : idx === 0 || idx === 4
-                        ? 'h-[92%]'
-                        : 'h-[88%]';
+                    <div className="pt-4 lg:pt-8">
+                      <p className="font-display font-bold text-sm sm:text-base text-white/95 drop-shadow-xs">
+                        Together Towards a Digital Future
+                      </p>
+                    </div>
+                  </div>
 
-                  return (
-                    <button
-                      key={member.id}
-                      type="button"
-                      onClick={() => {
-                        setAccountEmail(member.name);
-                        setAuthError('');
-                        passcodeInputRef.current?.focus();
-                      }}
-                      title={`Select ${member.name}`}
-                      className={`group relative ${heightClass} w-[132%] -ml-[16%] flex items-end justify-center cursor-pointer transition-transform duration-300 hover:scale-[1.03] ${member.zClass}`}
+                  <div className="md:col-span-6 flex items-end justify-center select-none">
+                    <StudioImage
+                      src={STUDIO_ADMIN_PORTRAIT}
+                      alt="FSD Web Studio Admin portrait in black three-piece suit and sunglasses"
+                      fallbackTitle="Studio Admin"
+                      className="w-full max-w-[300px] sm:max-w-[350px] lg:max-w-[390px] max-h-[430px] sm:max-h-[480px] lg:max-h-[530px] h-auto object-contain object-bottom drop-shadow-[0_20px_38px_rgba(46,16,101,0.2)]"
+                    />
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="team-group-view"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.3, ease: STUDIO_EASE }}
+                  className="flex flex-col justify-between pt-2 w-full"
+                >
+                  <div className="relative max-w-xl pb-6 sm:pb-8">
+                    <svg
+                      aria-hidden="true"
+                      width="136"
+                      height="136"
+                      viewBox="0 0 40 40"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      className="hidden sm:block pointer-events-none absolute top-2 right-0 opacity-20"
                     >
-                      <StudioImage
-                        src={member.portrait}
-                        alt={`${member.name} — ${member.designation}`}
-                        fallbackTitle={member.name}
-                        className={`w-full h-full object-contain object-bottom drop-shadow-[0_12px_24px_rgba(46,16,101,0.22)] transition-all ${
-                          isSelected ? 'brightness-110 scale-[1.03]' : ''
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
+                      <path d="M19.5 6L7 21.5H13.5L23 9.8L19.5 6Z" fill="#7C3AED" />
+                      <path d="M24.2 11.4L14.5 23.5L19.2 28.5L28.8 16.5L24.2 11.4Z" fill="#6D28D9" />
+                      <path d="M29.8 18.2L21.5 28.5H27.8L33 22L29.8 18.2Z" fill="#5B21B6" />
+                    </svg>
 
-              <div className="relative z-40 -mx-4 sm:-mx-2 rounded-t-2xl bg-gradient-to-r from-[#2E1065] via-[#3B0764] to-[#1E0A45] px-5 py-3.5 text-center border-t border-white/15 shadow-[0_-12px_36px_rgba(46,16,101,0.28)]">
-                <p className="font-display font-extrabold text-xs sm:text-base tracking-[0.28em] text-white uppercase">
-                  FSD WEB STUDIO
-                </p>
-                <p className="mt-1 text-[10px] sm:text-xs font-semibold tracking-[0.24em] text-[#DDD6FE] uppercase">
-                  DEVELOP · DESIGN · GROW
-                </p>
-              </div>
-            </div>
-          </motion.div>
+                    <div className="inline-flex items-center gap-2 text-xs font-bold text-[#5B21B6]">
+                      <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Team Portal · {STUDIO_INFO.brandName}</span>
+                    </div>
+
+                    <h1
+                      className="mt-3 font-display font-extrabold tracking-tight leading-[1.04] text-balance"
+                      style={{ fontSize: 'clamp(2.25rem, 4.1vw, 3.45rem)' }}
+                    >
+                      <span className="block text-[#111827]">{STUDIO_INFO.brandName}</span>
+                      <span className="block text-[#5B21B6] mt-0.5">Team Login</span>
+                    </h1>
+
+                    <p className="mt-4 text-sm sm:text-base text-[#374151] leading-relaxed max-w-md">
+                      Access your team dashboard, submit reports, track orders and work together efficiently.
+                    </p>
+                  </div>
+
+                  <div className="relative w-full pt-2">
+                    <div className="relative grid grid-cols-6 items-end w-full h-[210px] sm:h-[280px] lg:h-[340px] select-none">
+                      {TEAM_SPOTLIGHT_MEMBERS.map((member, idx) => {
+                        const isSelected = accountEmail.trim().toLowerCase() === member.name.trim().toLowerCase();
+                        const heightClass =
+                          idx === 2 || idx === 3
+                            ? 'h-[98%]'
+                            : idx === 0 || idx === 4
+                              ? 'h-[92%]'
+                              : 'h-[88%]';
+
+                        return (
+                          <button
+                            key={member.id}
+                            type="button"
+                            onClick={() => {
+                              setLoginMode('team');
+                              setAccountEmail(member.name);
+                              setAuthError('');
+                              passcodeInputRef.current?.focus();
+                            }}
+                            title={`Sign in as ${member.name}`}
+                            className={`group relative ${heightClass} w-[132%] -ml-[16%] flex items-end justify-center cursor-pointer transition-transform duration-300 hover:scale-[1.03] ${member.zClass}`}
+                          >
+                            <StudioImage
+                              src={member.portrait}
+                              alt={`${member.name} — ${member.designation}`}
+                              fallbackTitle={member.name}
+                              className={`w-full h-full object-contain object-bottom drop-shadow-[0_12px_24px_rgba(46,16,101,0.22)] transition-all ${
+                                isSelected ? 'brightness-110 scale-[1.03]' : ''
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="relative z-40 -mx-4 sm:-mx-2 rounded-t-2xl bg-gradient-to-r from-[#2E1065] via-[#3B0764] to-[#1E0A45] px-5 py-3.5 text-center border-t border-white/15 shadow-[0_-12px_36px_rgba(46,16,101,0.28)]">
+                      <p className="font-display font-extrabold text-xs sm:text-base tracking-[0.28em] text-white uppercase">
+                        FSD WEB STUDIO
+                      </p>
+                      <p className="mt-1 text-[10px] sm:text-xs font-semibold tracking-[0.24em] text-[#DDD6FE] uppercase">
+                        DEVELOP · DESIGN · GROW
+                      </p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           <motion.div
             initial={{ opacity: 0, y: 18 }}
@@ -483,12 +577,14 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                 </div>
 
                 <h2 className="mt-3.5 font-display font-extrabold text-2xl sm:text-[1.75rem] text-[#111827] tracking-tight">
-                  {needsInitialClaim ? 'Team Account Setup' : 'Team Login'}
+                  {needsInitialClaim ? 'Team Account Setup' : isStudioAdminMode ? 'Studio Admin' : 'Team Login'}
                 </h2>
                 <p className="mt-1 text-xs sm:text-sm text-[#6B7280]">
                   {needsInitialClaim
                     ? 'Set a password to protect your studio team workspace'
-                    : 'Sign in to access your team account'}
+                    : isStudioAdminMode
+                      ? 'Sign in with your studio admin credentials'
+                      : 'Sign in to access your team account'}
                 </p>
               </div>
 
@@ -512,6 +608,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                       aria-hidden="true"
                     />
                     <input
+                      ref={emailInputRef}
                       id="team-login-email"
                       list="fsd-team-accounts"
                       type="text"
@@ -651,19 +748,29 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={handleQuickAdminFill}
-                  className="h-10 px-3 rounded-xl bg-white hover:bg-[#FAF8FF] border border-[#E5E7EB] hover:border-[#5B21B6]/35 text-xs font-semibold text-[#1F2937] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  onClick={handleSelectStudioAdmin}
+                  aria-pressed={isStudioAdminMode}
+                  className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                    isStudioAdminMode
+                      ? 'bg-[#F5F3FF] border-[#5B21B6] text-[#5B21B6]'
+                      : 'bg-white hover:bg-[#FAF8FF] border-[#E5E7EB] hover:border-[#5B21B6]/35 text-[#1F2937]'
+                  }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#5B21B6]" aria-hidden="true" />
                   <span>Studio Admin</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate('team')}
-                  className="h-10 px-3 rounded-xl bg-white hover:bg-[#FAF8FF] border border-[#E5E7EB] hover:border-[#5B21B6]/35 text-xs font-semibold text-[#1F2937] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  onClick={handleSelectTeamMemberMode}
+                  aria-pressed={!isStudioAdminMode}
+                  className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                    !isStudioAdminMode
+                      ? 'bg-[#F5F3FF] border-[#5B21B6] text-[#5B21B6]'
+                      : 'bg-white hover:bg-[#FAF8FF] border-[#E5E7EB] hover:border-[#5B21B6]/35 text-[#1F2937]'
+                  }`}
                 >
                   <Users className="w-3.5 h-3.5 text-[#5B21B6]" aria-hidden="true" />
-                  <span>Our Team</span>
+                  <span>Team Member</span>
                 </button>
               </div>
 
