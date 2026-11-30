@@ -641,6 +641,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         onToggleVisibility={onToggleTeamVisibility}
         onReorderMembers={onReorderTeam}
         onResetDefault={onResetTeam}
+        onNavigate={onNavigate}
         variant="light"
       />
 

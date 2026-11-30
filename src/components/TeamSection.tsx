@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowUpRight, Github, Globe, Linkedin, Lock, User } from 'lucide-react';
 import { normalizeExternalUrl, STUDIO_IMAGES } from '../data/studioData';
-import type { AdminStatus, TeamMember } from '../types';
+import type { AdminStatus, PageId, TeamMember } from '../types';
 import {
   AnimatedText,
   MagneticButton,
@@ -42,6 +42,7 @@ interface TeamSectionProps {
   onToggleVisibility: (id: string, isVisible: boolean) => Promise<{ ok: boolean; error?: string }>;
   onReorderMembers: (orderedIds: string[]) => Promise<{ ok: boolean; error?: string }>;
   onResetDefault: () => Promise<{ ok: boolean; error?: string }>;
+  onNavigate?: (page: PageId, preselectedService?: string) => void;
   variant?: 'light' | 'gray';
 }
 
@@ -62,6 +63,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
   onToggleVisibility,
   onReorderMembers,
   onResetDefault,
+  onNavigate,
   variant = 'light',
 }) => {
   const [adminOpen, setAdminOpen] = useState(false);
@@ -107,7 +109,16 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
             </p>
           </ScrollReveal>
 
-
+          <ScrollReveal direction="left" delay={0.08}>
+            <MagneticButton
+              type="button"
+              onClick={() => (onNavigate ? onNavigate('team-login') : setAdminOpen(true))}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#101B16] bg-[#B9F6CA] hover:bg-[#9ef0b5] rounded-full border border-[#101B16]/10 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{adminToken && adminStatus.authenticated ? 'Open Team Portal' : 'Team Login'}</span>
+            </MagneticButton>
+          </ScrollReveal>
         </div>
 
         <ScrollReveal direction="up" delay={0.05} className="mb-10">
@@ -152,11 +163,11 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
             </p>
             <MagneticButton
               type="button"
-              onClick={() => setAdminOpen(true)}
+              onClick={() => (onNavigate ? onNavigate('team-login') : setAdminOpen(true))}
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-[#101B16] bg-[#B9F6CA] hover:bg-[#9ef0b5] rounded-full cursor-pointer"
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
-              <span>Open Admin Dashboard</span>
+              <span>Team Login</span>
             </MagneticButton>
           </ScrollReveal>
         ) : (
@@ -205,15 +216,23 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
                       )}
 
                       <div>
-                        <div className="relative aspect-[4/3] w-full bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC] overflow-hidden">
+                        <div
+                          className={`relative aspect-[4/3] w-full overflow-hidden ${
+                            member.id === 'member-all-team-seo'
+                              ? 'bg-[#140B2D]'
+                              : 'bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]'
+                          }`}
+                        >
                           {member.photoUrl ? (
                             <StudioImage
                               src={member.photoUrl}
                               alt={`${member.fullName} — ${member.jobTitle}`}
                               fallbackTitle={member.fullName}
                               fallbackSubtitle={member.jobTitle}
-                              className={`w-full h-full object-cover ${
-                                member.id === 'member-all-team-seo' ? 'object-center' : 'object-top'
+                              className={`w-full h-full ${
+                                member.id === 'member-all-team-seo'
+                                  ? 'object-contain object-center'
+                                  : 'object-cover object-top'
                               } transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.07]`}
                             />
                           ) : (

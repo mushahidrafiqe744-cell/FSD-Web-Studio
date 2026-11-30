@@ -13,10 +13,11 @@ import { ContactPage } from './pages/ContactPage';
 import { HomePage } from './pages/HomePage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ServicesPage } from './pages/ServicesPage';
+import { TeamLoginPage } from './pages/TeamLoginPage';
 import { TeamPage } from './pages/TeamPage';
-import type { AdminStatus, PageId, ProjectItem, TeamMember } from './types';
+import type { AdminStatus, InquiryRecord, PageId, ProjectItem, TeamMember } from './types';
 
-const VALID_PAGES: PageId[] = ['home', 'about', 'team', 'services', 'projects', 'contact'];
+const VALID_PAGES: PageId[] = ['home', 'about', 'team', 'team-login', 'services', 'projects', 'contact'];
 
 function getInitialPage(): PageId {
   const hash = window.location.hash.replace('#', '') as PageId;
@@ -40,6 +41,9 @@ export default function App() {
   });
   const [adminMembers, setAdminMembers] = useState<TeamMember[]>(DEFAULT_TEAM_MEMBERS);
   const [isLoadingAdminMembers, setIsLoadingAdminMembers] = useState(false);
+  const [adminInquiries, setAdminInquiries] = useState<InquiryRecord[]>([]);
+  const [isLoadingInquiries, setIsLoadingInquiries] = useState(false);
+  const [adminApiAvailable, setAdminApiAvailable] = useState(true);
 
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
@@ -106,13 +110,35 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const fetchAdminInquiries = useCallback(async (token: string) => {
+    setIsLoadingInquiries(true);
+    try {
+      const res = await fetch('/api/admin/inquiries', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
+        return;
+      }
+      const data = await res.json();
+      if (Array.isArray(data.inquiries)) {
+        setAdminInquiries(data.inquiries);
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setIsLoadingInquiries(false);
+    }
+  }, []);
+
   const fetchAdminTeam = useCallback(async (token: string) => {
     setIsLoadingAdminMembers(true);
     try {
       const res = await fetch('/api/admin/team', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
         if (res.status === 401) {
           setAdminToken(null);
           setAdminStatus((prev) => ({ ...prev, authenticated: false }));
@@ -134,18 +160,24 @@ export default function App() {
       const headers: Record<string, string> = {};
       if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
       const res = await fetch('/api/admin/status', { headers });
-      if (!res.ok) return;
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
+        setAdminApiAvailable(false);
+        return;
+      }
+      setAdminApiAvailable(true);
       const data: AdminStatus = await res.json();
       setAdminStatus(data);
       if (data.authenticated && adminToken) {
-        await fetchAdminTeam(adminToken);
+        await Promise.all([fetchAdminTeam(adminToken), fetchAdminInquiries(adminToken)]);
       } else if (!data.authenticated && adminToken) {
         setAdminToken(null);
+        setAdminInquiries([]);
       }
     } catch {
-      // ignore
+      setAdminApiAvailable(false);
     }
-  }, [adminToken, fetchAdminTeam]);
+  }, [adminToken, fetchAdminInquiries, fetchAdminTeam]);
 
   const claimAdmin = async (passcode: string): Promise<{ ok: boolean; error?: string }> => {
     try {
@@ -154,13 +186,19 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode }),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        setAdminApiAvailable(false);
+        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+      }
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Could not claim admin passcode.' };
       }
+      setAdminApiAvailable(true);
       setAdminToken(data.token);
       setAdminStatus({ envConfigured: false, claimed: true, authenticated: true });
-      await fetchAdminTeam(data.token);
+      await Promise.all([fetchAdminTeam(data.token), fetchAdminInquiries(data.token)]);
       return { ok: true };
     } catch {
       return { ok: false, error: 'Network error while claiming admin access.' };
@@ -174,13 +212,19 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode }),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        setAdminApiAvailable(false);
+        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+      }
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Invalid admin passcode.' };
       }
+      setAdminApiAvailable(true);
       setAdminToken(data.token);
       setAdminStatus((prev) => ({ ...prev, claimed: true, authenticated: true }));
-      await fetchAdminTeam(data.token);
+      await Promise.all([fetchAdminTeam(data.token), fetchAdminInquiries(data.token)]);
       return { ok: true };
     } catch {
       return { ok: false, error: 'Network error while verifying passcode.' };
@@ -190,6 +234,7 @@ export default function App() {
   const logoutAdmin = async () => {
     const token = adminToken;
     setAdminToken(null);
+    setAdminInquiries([]);
     setAdminStatus((prev) => ({ ...prev, authenticated: false }));
     if (token) {
       try {
@@ -238,9 +283,14 @@ export default function App() {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+      }
       const data = await res.json();
       if (res.status === 401) {
         setAdminToken(null);
+        setAdminInquiries([]);
         setAdminStatus((prev) => ({ ...prev, authenticated: false }));
       }
       if (!res.ok) {
@@ -274,6 +324,10 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        return { ok: false, error: 'Project backend API is unavailable in static mode.' };
+      }
       const data = await res.json();
       if (!res.ok) {
         return { ok: false, error: data.error || 'Could not update portfolio project.' };
@@ -296,7 +350,11 @@ export default function App() {
       <div className="min-h-screen flex flex-col bg-white text-[#101B16]">
         <CustomCursor />
         <IntroPreloader />
-        <Navbar currentPage={currentPage} onNavigate={handleNavigate} />
+        <Navbar
+          currentPage={currentPage}
+          onNavigate={handleNavigate}
+          isAdminAuthenticated={Boolean(adminToken && adminStatus.authenticated)}
+        />
 
         <main className="flex-1">
           <AnimatePresence mode="wait">
@@ -345,6 +403,29 @@ export default function App() {
                   isLoadingAdminMembers={isLoadingAdminMembers}
                   adminToken={adminToken}
                   adminStatus={adminStatus}
+                  onRefreshAdminStatus={refreshAdminStatus}
+                  onClaimAdmin={claimAdmin}
+                  onLoginAdmin={loginAdmin}
+                  onLogoutAdmin={logoutAdmin}
+                  onAddMember={addTeamMember}
+                  onUpdateMember={updateTeamMember}
+                  onDeleteMember={deleteTeamMember}
+                  onToggleVisibility={toggleTeamVisibility}
+                  onReorderMembers={reorderTeam}
+                  onResetDefault={resetTeam}
+                  onNavigate={handleNavigate}
+                />
+              )}
+              {currentPage === 'team-login' && (
+                <TeamLoginPage
+                  publicMembers={teamMembers}
+                  adminMembers={adminMembers}
+                  isLoadingAdminMembers={isLoadingAdminMembers}
+                  adminInquiries={adminInquiries}
+                  isLoadingInquiries={isLoadingInquiries}
+                  adminToken={adminToken}
+                  adminStatus={adminStatus}
+                  adminApiAvailable={adminApiAvailable}
                   onRefreshAdminStatus={refreshAdminStatus}
                   onClaimAdmin={claimAdmin}
                   onLoginAdmin={loginAdmin}

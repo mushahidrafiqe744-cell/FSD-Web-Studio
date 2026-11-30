@@ -1,4 +1,4 @@
-export type PageId = 'home' | 'about' | 'team' | 'services' | 'projects' | 'contact';
+export type PageId = 'home' | 'about' | 'team' | 'team-login' | 'services' | 'projects' | 'contact';
 
 export type ServiceIconName =
   | 'Globe'
@@ -129,4 +129,18 @@ export interface AdminStatus {
   envConfigured: boolean;
   claimed: boolean;
   authenticated: boolean;
+}
+
+export interface InquiryRecord {
+  id: string;
+  orderCode: string;
+  name: string;
+  email: string;
+  whatsapp: string;
+  businessName: string;
+  projectType: string;
+  budget: string;
+  description: string;
+  selectedScopes: string[];
+  createdAt: string;
 }

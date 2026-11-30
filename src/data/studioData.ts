@@ -62,6 +62,7 @@ export const STUDIO_IMAGES = {
   launchStudio: '/src/assets/images/process_launch_deployment_1795692312983.jpg',
   uiuxCraft: '/src/assets/images/service_uiux_design_1795692310972.jpg',
   responsiveCraft: '/src/assets/images/service_website_redesign_1795692312427.jpg',
+  teamLoginIllustration: '/src/assets/images/team_login_collaboration_1796043977068.jpg',
 };
 
 export const SERVICES: ServiceItem[] = [
@@ -796,7 +797,7 @@ export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
     specialty: 'Technical SEO & Search Visibility',
     bio: 'Optimizes technical search structure, metadata, Core Web Vitals, and organic visibility for client websites.',
     skills: ['Technical SEO', 'Core Web Vitals', 'Search Optimization'],
-    photoUrl: '/src/assets/images/studio_team_collaboration_1795692313362.jpg',
+    photoUrl: '/assets/images/all_team_seo.jpg',
     isVisible: true,
   },
   {

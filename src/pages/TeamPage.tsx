@@ -66,6 +66,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
         onToggleVisibility={onToggleVisibility}
         onReorderMembers={onReorderMembers}
         onResetDefault={onResetDefault}
+        onNavigate={onNavigate}
         variant="gray"
       />
 

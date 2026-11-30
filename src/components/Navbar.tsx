@@ -5,24 +5,32 @@ import { STUDIO_INFO } from '../data/studioData';
 import type { PageId } from '../types';
 import { AnimatedText, MagneticButton, STUDIO_EASE } from './MotionPrimitives';
 
-const NAV_ITEMS: { id: PageId; label: string }[] = [
+const BASE_NAV_ITEMS: { id: PageId; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'about', label: 'About' },
   { id: 'team', label: 'Our Team' },
   { id: 'services', label: 'Services' },
   { id: 'projects', label: 'Projects' },
   { id: 'contact', label: 'Contact' },
+  { id: 'team-login', label: 'Team Login' },
 ];
 
 interface NavbarProps {
   currentPage: PageId;
   onNavigate: (page: PageId, preselectedService?: string) => void;
+  isAdminAuthenticated?: boolean;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ currentPage, onNavigate }) => {
+export const Navbar: React.FC<NavbarProps> = ({ currentPage, onNavigate, isAdminAuthenticated = false }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { scrollY } = useScroll();
+
+  const navItems = BASE_NAV_ITEMS.map((item) =>
+    item.id === 'team-login'
+      ? { ...item, label: isAdminAuthenticated ? 'Team Portal' : 'Team Login' }
+      : item
+  );
 
   useMotionValueEvent(scrollY, 'change', (latest) => {
     const isScrolled = latest > 18;
@@ -44,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPage, onNavigate }) => {
           : 'bg-white/85 backdrop-blur-md border-b border-[#101B16]/8'
       }`}
     >
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6 lg:gap-8">
         <motion.button
           type="button"
           onClick={() => navigate('home')}
@@ -72,15 +80,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPage, onNavigate }) => {
           </span>
         </motion.button>
 
-        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7">
-          {NAV_ITEMS.map((item) => {
+        <nav aria-label="Main navigation" className="hidden md:flex items-center gap-4 lg:gap-6">
+          {navItems.map((item) => {
             const active = currentPage === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigate(item.id)}
-                className={`group relative py-1.5 text-sm font-semibold transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`group relative py-1.5 text-xs lg:text-sm font-semibold transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                   active ? 'text-[#101B16]' : 'text-[#101B16]/65 hover:text-[#101B16]'
                 }`}
               >
@@ -163,7 +171,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentPage, onNavigate }) => {
           >
             <div className="px-4 py-4 space-y-1.5">
               <nav aria-label="Mobile navigation" className="flex flex-col space-y-1">
-                {NAV_ITEMS.map((item, idx) => {
+                {navItems.map((item, idx) => {
                   const active = currentPage === item.id;
                   return (
                     <motion.button

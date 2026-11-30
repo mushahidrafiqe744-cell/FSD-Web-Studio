@@ -112,6 +112,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   { id: 'services', label: 'Services' },
                   { id: 'projects', label: 'Projects' },
                   { id: 'contact', label: 'Contact' },
+                  { id: 'team-login', label: 'Team Login' },
                 ] as { id: PageId; label: string }[]
               ).map((item) => (
                 <li key={item.id}>

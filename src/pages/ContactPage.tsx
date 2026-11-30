@@ -197,10 +197,11 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
       let emailSent = false;
       let emailNotice: string | undefined;
       let recipientEmail = STUDIO_INFO.email;
+      let needsResendKey = false;
 
       try {
         const apiController = new AbortController();
-        const apiTimer = window.setTimeout(() => apiController.abort(), 5000);
+        const apiTimer = window.setTimeout(() => apiController.abort(), 8000);
         const res = await fetch('/api/inquiries', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -224,14 +225,18 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
           recipientEmail = payload.recipientEmail;
         }
         emailSent = Boolean(res.ok && payload.emailSent);
+        needsResendKey = Boolean(res.ok && payload.needsResendKey);
+        if (!emailSent && typeof payload.emailError === 'string' && payload.emailError.trim()) {
+          emailNotice = payload.emailError.trim();
+        }
       } catch {
-        // Express backend unavailable (e.g. static Vercel host) - proceed with direct email delivery
+        needsResendKey = true;
       }
 
-      if (!emailSent) {
+      if (!emailSent && !emailNotice && needsResendKey) {
         try {
           const fsController = new AbortController();
-          const fsTimer = window.setTimeout(() => fsController.abort(), 8000);
+          const fsTimer = window.setTimeout(() => fsController.abort(), 6000);
           const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(recipientEmail)}`, {
             method: 'POST',
             headers: {
@@ -259,12 +264,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
           const fsPayload = await fsRes.json().catch(() => ({}));
           if (fsRes.ok && (fsPayload.success === true || fsPayload.success === 'true')) {
             emailSent = true;
-          } else if (typeof fsPayload.message === 'string' && fsPayload.message.trim()) {
-            emailNotice = fsPayload.message.trim();
           }
         } catch {
-          // Fallback to direct mailto / WhatsApp buttons below
+          // FormSubmit blocked or unavailable — fall through cleanly to Resend setup notice
         }
+      }
+
+      if (!emailSent && !emailNotice) {
+        emailNotice =
+          'Automatic email requires RESEND_API_KEY in your environment variables / AI Studio Secrets. Your order is saved below and can also be sent via WhatsApp.';
       }
 
       setOrderResult({
@@ -333,56 +341,41 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
     const code = orderResult?.orderCode || `FSD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const recipient = orderResult?.recipientEmail || STUDIO_INFO.email;
     try {
-      const fsController = new AbortController();
-      const fsTimer = window.setTimeout(() => fsController.abort(), 8000);
-      const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(recipient)}`, {
+      const apiController = new AbortController();
+      const apiTimer = window.setTimeout(() => apiController.abort(), 8000);
+      const res = await fetch('/api/inquiries', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        signal: fsController.signal,
-        body: JSON.stringify({
-          name: submittedData.name,
-          email: submittedData.email,
-          whatsapp: submittedData.whatsapp,
-          business: submittedData.businessName,
-          projectType: submittedData.projectType,
-          budget: submittedData.budget,
-          features: submittedData.selectedScopes.join(', ') || 'Standard',
-          message: submittedData.description,
-          orderCode: code,
-          _subject: `New Order [${code}] — ${submittedData.projectType} (${submittedData.businessName})`,
-          _replyto: submittedData.email,
-          _template: 'table',
-          _captcha: 'false',
-        }),
-      }).finally(() => window.clearTimeout(fsTimer));
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(submittedData),
+        signal: apiController.signal,
+      }).finally(() => window.clearTimeout(apiTimer));
 
-      const fsPayload = await fsRes.json().catch(() => ({}));
-      if (fsRes.ok && (fsPayload.success === true || fsPayload.success === 'true')) {
+      const contentType = res.headers.get('content-type') || '';
+      const isJson = contentType.includes('application/json');
+      const payload = isJson ? await res.json().catch(() => ({})) : {};
+
+      if (res.ok && payload.emailSent) {
         setOrderResult({
-          orderCode: code,
+          orderCode: payload.orderCode || code,
           emailSent: true,
           emailNotice: undefined,
-          recipientEmail: recipient,
+          recipientEmail: payload.recipientEmail || recipient,
         });
       } else {
         setOrderResult({
-          orderCode: code,
+          orderCode: (res.ok && payload.orderCode) || code,
           emailSent: false,
           emailNotice:
-            typeof fsPayload.message === 'string' && fsPayload.message.trim()
-              ? fsPayload.message.trim()
-              : 'Could not reach email relay right now. Please try again in a moment.',
-          recipientEmail: recipient,
+            (typeof payload.emailError === 'string' && payload.emailError.trim()) ||
+            'Add RESEND_API_KEY in Environment Variables / Secrets to send emails automatically.',
+          recipientEmail: (res.ok && payload.recipientEmail) || recipient,
         });
       }
     } catch {
       setOrderResult({
         orderCode: code,
         emailSent: false,
-        emailNotice: 'Network error while sending email. Please click Retry Send Email or use WhatsApp.',
+        emailNotice: 'Could not reach the email server right now. Please try again or use WhatsApp below.',
         recipientEmail: recipient,
       });
     } finally {
@@ -544,10 +537,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
                         </p>
                         {!orderResult?.emailSent && orderResult?.emailNotice && (
                           <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
-                            <span className="font-bold">Email Status:</span> {orderResult.emailNotice} — Check{' '}
-                            <span className="font-semibold">{orderResult.recipientEmail}</span> Inbox/Spam once to
-                            activate FormSubmit, then click <span className="font-semibold">Retry Send Email</span>{' '}
-                            below.
+                            <span className="font-bold">Email Status:</span> {orderResult.emailNotice}
                           </div>
                         )}
                       </div>

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response, type NextFunction } from 'express';
+import { Resend } from 'resend';
 
 interface StoredProject {
   id: string;
@@ -61,7 +62,7 @@ interface StudioStore {
   adminPasscodeHash: string | null;
 }
 
-const CURRENT_STORE_VERSION = 2;
+const CURRENT_STORE_VERSION = 3;
 
 const DEFAULT_PROJECTS: StoredProject[] = [
   {
@@ -372,7 +373,7 @@ const DEFAULT_TEAM_MEMBERS: StoredTeamMember[] = [
     specialty: 'Technical SEO & Search Visibility',
     bio: 'Optimizes technical search structure, metadata, Core Web Vitals, and organic visibility for client websites.',
     skills: ['Technical SEO', 'Core Web Vitals', 'Search Optimization'],
-    photoUrl: '/src/assets/images/studio_team_collaboration_1795692313362.jpg',
+    photoUrl: '/assets/images/all_team_seo.jpg',
     isVisible: true,
   },
   {
@@ -401,7 +402,6 @@ const DEFAULT_TEAM_MEMBERS: StoredTeamMember[] = [
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.join(DATA_DIR, 'studio-store.json');
-const RECIPIENT_EMAIL = 'fsdwebstudio35@gmail.com';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 
 const activeSessions = new Map<string, number>();
@@ -529,6 +529,30 @@ function sanitizeOptionalString(value: unknown, maxLength = 500): string | undef
   return trimmed.slice(0, maxLength);
 }
 
+function sanitizeHttpUrl(value: unknown, maxLength = 400): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, maxLength);
+  if (!trimmed) return undefined;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, 1_500_000);
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/')) return trimmed;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeHttpUrl(trimmed, 600);
+}
+
 function sanitizeTeamPayload(
   body: Record<string, unknown>,
   existingId?: string
@@ -548,10 +572,7 @@ function sanitizeTeamPayload(
         .slice(0, 8)
     : undefined;
 
-  const photoUrl =
-    typeof body.photoUrl === 'string' && body.photoUrl.trim().length > 0
-      ? body.photoUrl.trim().slice(0, 1_500_000)
-      : undefined;
+  const photoUrl = sanitizePhotoUrl(body.photoUrl);
 
   const secondaryType =
     body.secondaryType === 'portfolio' ? 'portfolio' : body.secondaryType === 'github' ? 'github' : undefined;
@@ -571,10 +592,10 @@ function sanitizeTeamPayload(
       bio,
       skills,
       photoUrl,
-      linkedinUrl: sanitizeOptionalString(body.linkedinUrl, 400),
-      githubUrl: sanitizeOptionalString(body.githubUrl, 400),
-      portfolioUrl: sanitizeOptionalString(body.portfolioUrl, 400),
-      secondaryUrl: sanitizeOptionalString(body.secondaryUrl, 400),
+      linkedinUrl: sanitizeHttpUrl(body.linkedinUrl, 400),
+      githubUrl: sanitizeHttpUrl(body.githubUrl, 400),
+      portfolioUrl: sanitizeHttpUrl(body.portfolioUrl, 400),
+      secondaryUrl: sanitizeHttpUrl(body.secondaryUrl, 400),
       secondaryType,
       isFeatured: Boolean(body.isFeatured),
       isVisible: body.isVisible === undefined ? true : Boolean(body.isVisible),
@@ -862,6 +883,13 @@ async function startServer() {
     });
   });
 
+  app.get('/api/admin/inquiries', requireAdmin, (_req, res) => {
+    const store = readStore();
+    res.json({
+      inquiries: [...store.inquiries].reverse(),
+    });
+  });
+
   app.post('/api/inquiries', async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
@@ -921,41 +949,74 @@ async function startServer() {
     writeStore(store);
 
     let emailSent = false;
+    let emailError: string | undefined;
     const resendApiKey = process.env.RESEND_API_KEY?.trim();
+    const rawFrom = process.env.RESEND_FROM_EMAIL?.trim() || '';
+    const isPublicWebmail = /@(gmail|yahoo|outlook|hotmail|live)\.com>?$/i.test(rawFrom);
+    const fromEmail = rawFrom && !isPublicWebmail ? rawFrom : 'onboarding@resend.dev';
+    const recipientEmail = process.env.RESEND_TO_EMAIL?.trim() || 'mushahidrafiqe744@gmail.com';
+    const needsResendKey = !resendApiKey;
+
     if (resendApiKey) {
       try {
-        const emailText = [
-          `New Project Order [${orderCode}]`,
-          '',
-          `Name: ${name}`,
-          `Email: ${email}`,
-          `WhatsApp: ${whatsapp}`,
-          `Business: ${businessName}`,
-          `Project Type: ${projectType}`,
-          `Budget: ${budget}`,
-          `Key Features: ${selectedScopes.join(', ') || 'Standard'}`,
-          '',
-          'Project Description:',
-          description,
-        ].join('\n');
+        const escapeHtml = (value: string) =>
+          value
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
 
-        const emailRes = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${resendApiKey}`,
-          },
-          body: JSON.stringify({
-            from: process.env.RESEND_FROM_EMAIL?.trim() || 'FSD Web Studio <onboarding@resend.dev>',
-            to: [RECIPIENT_EMAIL],
-            reply_to: email,
-            subject: `New Order [${orderCode}] — ${projectType} (${businessName})`,
-            text: emailText,
-          }),
+        const scopesText = selectedScopes.length > 0 ? selectedScopes.join(', ') : 'Standard';
+        const html = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #101B16; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px;">
+            <h2 style="margin: 0 0 8px; color: #101B16;">New FSD Web Studio Order [${escapeHtml(orderCode)}]</h2>
+            <p style="margin: 0 0 20px; color: #4b5563; font-size: 14px;">Submitted directly from the FSD Web Studio website.</p>
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+              <tr><td style="padding: 8px 0; color: #6b7280; width: 140px;">Client Name</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(name)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">Client Email</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(email)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">WhatsApp</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(whatsapp)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">Business</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(businessName)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">Project Type</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(projectType)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">Budget</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(budget)}</td></tr>
+              <tr><td style="padding: 8px 0; color: #6b7280;">Key Features</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(scopesText)}</td></tr>
+            </table>
+            <div style="margin-top: 18px; padding: 14px; background: #f4f6f4; border-radius: 8px;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #4b5563;">Project Description</p>
+              <p style="margin: 0; font-size: 14px; white-space: pre-wrap;">${escapeHtml(description)}</p>
+            </div>
+          </div>
+        `;
+
+        const resend = new Resend(resendApiKey);
+        const subject = `New Order [${orderCode}] — ${projectType} (${businessName})`;
+        let sendResult = await resend.emails.send({
+          from: fromEmail,
+          to: recipientEmail,
+          replyTo: email,
+          subject,
+          html,
         });
-        emailSent = emailRes.ok;
-      } catch {
+
+        if (sendResult.error && fromEmail !== 'onboarding@resend.dev') {
+          sendResult = await resend.emails.send({
+            from: 'onboarding@resend.dev',
+            to: recipientEmail,
+            replyTo: email,
+            subject,
+            html,
+          });
+        }
+
+        if (sendResult.error) {
+          emailSent = false;
+          emailError = sendResult.error.message || 'Resend could not send this email.';
+        } else {
+          emailSent = true;
+        }
+      } catch (err) {
         emailSent = false;
+        emailError = err instanceof Error ? err.message : 'Resend delivery failed.';
       }
     }
 
@@ -963,7 +1024,9 @@ async function startServer() {
       ok: true,
       orderCode,
       emailSent,
-      recipientEmail: RECIPIENT_EMAIL,
+      emailError,
+      needsResendKey,
+      recipientEmail,
     });
   });
 
