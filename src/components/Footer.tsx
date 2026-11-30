@@ -67,16 +67,17 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             </p>
 
             <div className="pt-2 space-y-2 text-sm">
-              <a
-                href={`mailto:${STUDIO_INFO.email}`}
-                className="group inline-flex items-center gap-2 text-white/90 hover:text-[#B9F6CA] transition-colors"
+              <button
+                type="button"
+                onClick={() => onNavigate('contact')}
+                className="group inline-flex items-center gap-2 text-white/90 hover:text-[#B9F6CA] transition-colors cursor-pointer"
               >
                 <Mail
                   className="w-4 h-4 text-[#B9F6CA] transition-transform duration-200 group-hover:scale-110"
                   aria-hidden="true"
                 />
                 <span className="link-underline">{STUDIO_INFO.email}</span>
-              </a>
+              </button>
               <div>
                 <a
                   href={whatsappHref}

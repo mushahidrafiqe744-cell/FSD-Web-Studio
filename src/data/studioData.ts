@@ -32,6 +32,10 @@ export function buildMailtoUrl(subject: string, body: string): string {
   return `mailto:${STUDIO_INFO.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+export function buildGmailComposeUrl(subject: string, body: string): string {
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(STUDIO_INFO.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export function normalizeExternalUrl(url?: string): string | undefined {
   if (!url) return undefined;
   const trimmed = url.trim();
