@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { BackToTopButton } from './components/BackToTopButton';
 import { CustomCursor } from './components/CustomCursor';
 import { Footer } from './components/Footer';
 import { IntroPreloader } from './components/IntroPreloader';
 import { STUDIO_EASE } from './components/MotionPrimitives';
 import { Navbar } from './components/Navbar';
 import { ProjectModal } from './components/ProjectModal';
+import { scrollToTop, SmoothScrollController } from './components/SmoothScrollController';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { DEFAULT_PROJECTS, DEFAULT_TEAM_MEMBERS } from './data/studioData';
 import { AboutPage } from './pages/AboutPage';
@@ -103,7 +105,7 @@ export default function App() {
       const hash = window.location.hash.replace('#', '') as PageId;
       if (VALID_PAGES.includes(hash)) {
         setCurrentPage(hash);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollToTop(false);
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -254,7 +256,7 @@ export default function App() {
     if (window.location.hash !== `#${page}`) {
       window.history.pushState(null, '', `#${page}`);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToTop(false);
   };
 
   const handleOpenProject = (project: ProjectItem, initialTab: 'details' | 'live' = 'details') => {
@@ -348,6 +350,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col bg-white text-[#101B16]">
+        <SmoothScrollController pageKey={currentPage} isModalOpen={Boolean(activeProject)} />
         <CustomCursor />
         <IntroPreloader />
         <Navbar
@@ -459,6 +462,7 @@ export default function App() {
         </main>
 
         <Footer onNavigate={handleNavigate} />
+        <BackToTopButton />
         <WhatsAppFloatingButton />
 
         <ProjectModal

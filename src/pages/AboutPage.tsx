@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, Check } from 'lucide-react';
 import {
@@ -16,6 +16,7 @@ import {
   AnimatedCounter,
   AnimatedText,
   MagneticButton,
+  ParallaxBox,
   ScrollReveal,
   StaggerContainer,
   StaggerItem,
@@ -25,6 +26,10 @@ import {
   WordByWordText,
 } from '../components/MotionPrimitives';
 import { WhyChooseIcon } from '../components/ServiceIcons';
+
+const DigitalGlobe3D = React.lazy(() =>
+  import('../components/DigitalGlobe3D').then((m) => ({ default: m.DigitalGlobe3D }))
+);
 
 interface AboutPageProps {
   onNavigate: (page: PageId, preselectedService?: string) => void;
@@ -105,28 +110,30 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
             </ScrollReveal>
 
             <ScrollReveal direction="left" delay={0.1} className="lg:col-span-5">
-              <motion.div
-                whileHover={supportsHover ? { scale: 1.015 } : undefined}
-                transition={{ duration: 0.3, ease: STUDIO_EASE }}
-                className="group relative aspect-[4/3] w-full rounded-3xl overflow-hidden bg-[#101B16] border border-[#101B16]/10 shadow-lg"
-              >
-                <StudioImage
-                  src={STUDIO_IMAGES.aboutWorkspace}
-                  alt="FSD Web Studio minimalist architectural studio workspace"
-                  loading="eager"
-                  fallbackTitle={STUDIO_INFO.brandName}
-                  fallbackSubtitle={STUDIO_INFO.tagline}
-                  className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#101B16]/75 via-transparent to-transparent"
-                />
-                <div className="absolute bottom-4 left-5 right-5 flex items-center justify-between gap-2 text-white">
-                  <span className="font-display font-bold text-sm">{STUDIO_INFO.brandName}</span>
-                  <span className="text-xs font-semibold text-[#B9F6CA]">{STUDIO_INFO.tagline}</span>
-                </div>
-              </motion.div>
+              <ParallaxBox offset={14}>
+                <motion.div
+                  whileHover={supportsHover ? { scale: 1.015 } : undefined}
+                  transition={{ duration: 0.3, ease: STUDIO_EASE }}
+                  className="group relative aspect-[4/3] w-full rounded-3xl overflow-hidden bg-[#101B16] border border-[#101B16]/10 shadow-lg"
+                >
+                  <StudioImage
+                    src={STUDIO_IMAGES.aboutWorkspace}
+                    alt="FSD Web Studio minimalist architectural studio workspace"
+                    loading="eager"
+                    fallbackTitle={STUDIO_INFO.brandName}
+                    fallbackSubtitle={STUDIO_INFO.tagline}
+                    className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-[#101B16]/75 via-transparent to-transparent"
+                  />
+                  <div className="absolute bottom-4 left-5 right-5 flex items-center justify-between gap-2 text-white">
+                    <span className="font-display font-bold text-sm">{STUDIO_INFO.brandName}</span>
+                    <span className="text-xs font-semibold text-[#B9F6CA]">{STUDIO_INFO.tagline}</span>
+                  </div>
+                </motion.div>
+              </ParallaxBox>
             </ScrollReveal>
           </div>
 
@@ -171,7 +178,39 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
           className="pointer-events-none absolute -bottom-24 right-10 w-80 h-80 rounded-full bg-[#B9F6CA]/20 blur-3xl"
         />
 
-        <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="relative max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <ScrollReveal direction="right" className="lg:col-span-7 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#B9F6CA]">Global Digital Footprint</p>
+              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-white tracking-tight text-balance">
+                Engineering web platforms for ambitious teams across borders.
+              </h2>
+              <p className="text-sm sm:text-base text-white/75 leading-relaxed max-w-2xl">
+                From local startups to international e-commerce and SaaS brands, every website we ship is engineered for fast global response and crisp cross-device clarity.
+              </p>
+            </ScrollReveal>
+
+            <ScrollReveal direction="left" delay={0.08} className="lg:col-span-5">
+              <div className="rounded-2xl overflow-hidden border border-white/15 bg-[#09150F] shadow-xl">
+                <div className="h-[230px] sm:h-[260px]">
+                  <Suspense
+                    fallback={
+                      <div className="w-full h-full flex items-center justify-center bg-[#09150F] text-xs text-[#B9F6CA]">
+                        Loading 3D Globe...
+                      </div>
+                    }
+                  >
+                    <DigitalGlobe3D />
+                  </Suspense>
+                </div>
+                <div className="px-4 py-2.5 bg-[#0b1812] border-t border-white/10 flex items-center justify-between text-xs">
+                  <span className="font-display font-bold text-white">FSD Global Network</span>
+                  <span className="font-semibold text-[#B9F6CA]">24/7 Worldwide Delivery</span>
+                </div>
+              </div>
+            </ScrollReveal>
+          </div>
+
           <StaggerContainer stagger={0.1} className="grid grid-cols-1 md:grid-cols-2 gap-8">
             <StaggerItem direction="up">
               <motion.div

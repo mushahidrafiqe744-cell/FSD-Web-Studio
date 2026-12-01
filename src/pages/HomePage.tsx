@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
+import React, { Suspense, useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import { ArrowDown, ArrowRight, ArrowUpRight, MessageCircle } from 'lucide-react';
 import {
   ABOUT_CONTENT,
   buildWhatsAppUrl,
+  DEFAULT_PROJECTS,
   HERO_BACKDROP_IMAGE,
   PROCESS_STAGES,
   SERVICES,
@@ -14,9 +15,11 @@ import {
 } from '../data/studioData';
 import type { AdminStatus, PageId, ProjectItem, TeamMember } from '../types';
 import {
+  AnimatedCounter,
   AnimatedText,
   MagneticButton,
   MagneticLink,
+  ParallaxBox,
   ScrollReveal,
   StaggerContainer,
   StaggerItem,
@@ -26,10 +29,18 @@ import {
   WordByWordText,
   useSupportsHover,
 } from '../components/MotionPrimitives';
+import { HeroParticlesCanvas } from '../components/HeroParticlesCanvas';
+import { RotatingHeadlinePhrase } from '../components/RotatingHeadlinePhrase';
+import { scrollToElement } from '../components/SmoothScrollController';
+import { TechMarquee } from '../components/TechMarquee';
 import { ServiceIcon, WhyChooseIcon } from '../components/ServiceIcons';
 import { ShowcaseSection } from '../components/ShowcaseSection';
 import { WelcomeToTheTeam } from '../components/WelcomeToTheTeam';
 import { TeamSection } from '../components/TeamSection';
+
+const DigitalGlobe3D = React.lazy(() =>
+  import('../components/DigitalGlobe3D').then((m) => ({ default: m.DigitalGlobe3D }))
+);
 
 interface HomePageProps {
   onNavigate: (page: PageId, preselectedService?: string) => void;
@@ -104,6 +115,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className="bg-white text-[#101B16]">
       <section ref={heroRef} className="relative overflow-hidden bg-white border-b border-[#101B16]/10">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <HeroParticlesCanvas />
           <motion.div
             animate={
               reduced
@@ -137,14 +149,22 @@ export const HomePage: React.FC<HomePageProps> = ({
               </motion.p>
 
               <h1
-                className="font-display font-extrabold text-[#101B16] tracking-tight leading-[1.06] text-balance"
+                className="font-display font-extrabold text-[#101B16] tracking-tight leading-[1.08] text-balance"
                 style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.75rem)' }}
               >
                 <span className="block">
                   <WordByWordText text="We build digital experiences" trigger="mount" delay={0.05} stagger={0.095} />
                 </span>
-                <span className="block">
-                  <WordByWordText text="that grow your business." trigger="mount" delay={0.43} stagger={0.095} />
+                <span className="block mt-0.5">
+                  <RotatingHeadlinePhrase
+                    phrases={[
+                      'that grow your business.',
+                      'that convert more clients.',
+                      'that scale your brand.',
+                      'that launch faster.',
+                    ]}
+                    initialDelay={0.43}
+                  />
                 </span>
               </h1>
 
@@ -297,7 +317,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           >
             <button
               type="button"
-              onClick={() => servicesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              onClick={() => scrollToElement(servicesRef.current)}
               aria-label="Scroll to services section"
               className="group inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-semibold text-[#101B16]/65 hover:text-[#101B16] hover:bg-[#F4F6F4] transition-colors cursor-pointer"
             >
@@ -313,6 +333,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           </motion.div>
         </div>
       </section>
+
+      <TechMarquee />
 
       <section ref={servicesRef} className="py-16 lg:py-24 bg-[#F4F6F4] border-b border-[#101B16]/10">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -423,6 +445,34 @@ export const HomePage: React.FC<HomePageProps> = ({
               <p className="text-base text-white/80 leading-relaxed">
                 <AnimatedText text={ABOUT_CONTENT.whoWeAre} />
               </p>
+
+              <div className="pt-4 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <div className="font-display font-extrabold text-2xl sm:text-3xl text-[#B9F6CA]">
+                    <AnimatedCounter to={projects.length || DEFAULT_PROJECTS.length} suffix="+" />
+                  </div>
+                  <div className="text-xs text-white/70 mt-0.5">Live Projects</div>
+                </div>
+                <div>
+                  <div className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+                    <AnimatedCounter to={SERVICES.length} />
+                  </div>
+                  <div className="text-xs text-white/70 mt-0.5">Core Services</div>
+                </div>
+                <div>
+                  <div className="font-display font-extrabold text-2xl sm:text-3xl text-white">
+                    <AnimatedCounter to={PROCESS_STAGES.length} />
+                  </div>
+                  <div className="text-xs text-white/70 mt-0.5">Delivery Stages</div>
+                </div>
+                <div>
+                  <div className="font-display font-extrabold text-2xl sm:text-3xl text-[#B9F6CA]">
+                    <AnimatedCounter to={teamMembers.length} />
+                  </div>
+                  <div className="text-xs text-white/70 mt-0.5">Specialists</div>
+                </div>
+              </div>
+
               <div className="pt-2">
                 <MagneticButton
                   type="button"
@@ -439,28 +489,54 @@ export const HomePage: React.FC<HomePageProps> = ({
             </ScrollReveal>
 
             <div className="lg:col-span-6 space-y-5">
-              <ScrollReveal direction="left">
-                <motion.div
-                  whileHover={supportsHover ? { scale: 1.015 } : undefined}
-                  transition={{ duration: 0.3, ease: STUDIO_EASE }}
-                  className="group relative aspect-[16/9] w-full rounded-2xl overflow-hidden border border-white/15 bg-[#0b1410] shadow-xl"
-                >
-                  <StudioImage
-                    src={STUDIO_IMAGES.aboutWorkspace}
-                    alt="Minimalist architectural studio workspace at FSD Web Studio"
-                    fallbackTitle="FSD Web Studio Workspace"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-[#101B16]/80 via-[#101B16]/20 to-transparent"
-                  />
-                  <div className="absolute bottom-4 left-5 right-5 flex items-center justify-between gap-3">
-                    <span className="font-display font-bold text-sm text-white">Design & Engineering Studio</span>
-                    <span className="text-xs font-semibold text-[#B9F6CA]">Built for Lasting Clarity</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
+                <ScrollReveal direction="left">
+                  <ParallaxBox offset={14} className="h-full">
+                    <motion.div
+                      whileHover={supportsHover ? { scale: 1.015 } : undefined}
+                      transition={{ duration: 0.3, ease: STUDIO_EASE }}
+                      className="group relative aspect-[4/3] w-full h-full rounded-2xl overflow-hidden border border-white/15 bg-[#0b1410] shadow-xl"
+                    >
+                      <StudioImage
+                        src={STUDIO_IMAGES.aboutWorkspace}
+                        alt="Minimalist architectural studio workspace at FSD Web Studio"
+                        fallbackTitle="FSD Web Studio Workspace"
+                        className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-t from-[#101B16]/85 via-[#101B16]/25 to-transparent"
+                      />
+                      <div className="absolute bottom-3.5 left-4 right-4">
+                        <span className="font-display font-bold text-sm text-white block">
+                          Design & Engineering Studio
+                        </span>
+                        <span className="text-xs font-semibold text-[#B9F6CA]">Built for Lasting Clarity</span>
+                      </div>
+                    </motion.div>
+                  </ParallaxBox>
+                </ScrollReveal>
+
+                <ScrollReveal direction="left" delay={0.08}>
+                  <div className="relative aspect-[4/3] w-full h-full rounded-2xl overflow-hidden border border-white/15 bg-[#09150F] shadow-xl flex flex-col">
+                    <div className="relative flex-1 min-h-[165px]">
+                      <Suspense
+                        fallback={
+                          <div className="w-full h-full flex items-center justify-center bg-[#09150F] text-xs text-[#B9F6CA]">
+                            Loading 3D Globe...
+                          </div>
+                        }
+                      >
+                        <DigitalGlobe3D />
+                      </Suspense>
+                    </div>
+                    <div className="px-4 py-2.5 bg-[#0b1812] border-t border-white/10 flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-xs text-white">Global Reach</span>
+                      <span className="text-[11px] font-semibold text-[#B9F6CA]">Worldwide Delivery</span>
+                    </div>
                   </div>
-                </motion.div>
-              </ScrollReveal>
+                </ScrollReveal>
+              </div>
 
               <StaggerContainer stagger={0.1} className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 <StaggerItem direction="left">

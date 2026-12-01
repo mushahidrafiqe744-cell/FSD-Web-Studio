@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   animate,
   motion,
@@ -9,6 +11,8 @@ import {
   useSpring,
 } from 'motion/react';
 import { Image as ImageIcon } from 'lucide-react';
+
+gsap.registerPlugin(ScrollTrigger);
 
 export const STUDIO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -45,40 +49,94 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   children,
   direction = 'up',
   delay = 0,
-  duration = 0.55,
-  distance = 22,
+  duration = 0.6,
+  distance = 26,
   className = '',
 }) => {
+  const ref = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
 
-  const offset = (() => {
-    if (reduced || direction === 'none') return { x: 0, y: 0 };
-    switch (direction) {
-      case 'up':
-        return { x: 0, y: distance };
-      case 'down':
-        return { x: 0, y: -distance };
-      case 'left':
-        return { x: distance, y: 0 };
-      case 'right':
-        return { x: -distance, y: 0 };
-    }
-  })();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || reduced) return;
+
+    const fromX = direction === 'left' ? distance : direction === 'right' ? -distance : 0;
+    const fromY = direction === 'up' ? distance : direction === 'down' ? -distance : 0;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { opacity: 0, x: fromX, y: fromY },
+        {
+          opacity: 1,
+          x: 0,
+          y: 0,
+          duration,
+          delay,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: el,
+            start: 'top 90%',
+            once: true,
+          },
+        }
+      );
+    }, ref);
+
+    return () => ctx.revert();
+  }, [delay, direction, distance, duration, reduced]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: offset.x, y: offset.y }}
-      whileInView={{ opacity: 1, x: 0, y: 0 }}
-      viewport={VIEWPORT_CONFIG}
-      transition={{
-        duration: reduced ? 0.01 : duration,
-        delay: reduced ? 0 : delay,
-        ease: STUDIO_EASE,
-      }}
-      className={className}
-    >
+    <div ref={ref} className={className}>
       {children}
-    </motion.div>
+    </div>
+  );
+};
+
+interface ParallaxBoxProps {
+  children: React.ReactNode;
+  offset?: number;
+  className?: string;
+}
+
+export const ParallaxBox: React.FC<ParallaxBoxProps> = ({
+  children,
+  offset = 24,
+  className = '',
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  const supportsHover = useSupportsHover();
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || reduced || !supportsHover) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { y: -offset },
+        {
+          y: offset,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: el,
+            start: 'top bottom',
+            end: 'bottom top',
+            scrub: 0.6,
+          },
+        }
+      );
+    }, ref);
+
+    return () => ctx.revert();
+  }, [offset, reduced, supportsHover]);
+
+  return (
+    <div ref={ref} className={`will-change-transform ${className}`}>
+      {children}
+    </div>
   );
 };
 
@@ -278,15 +336,52 @@ export const WordByWordText: React.FC<WordByWordTextProps> = ({
 }) => {
   const reduced = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, amount: 0.12 });
-  const shouldShow = trigger === 'mount' || inView;
+
+  useEffect(() => {
+    const container = ref.current;
+    if (!container || reduced) return;
+
+    const ctx = gsap.context(() => {
+      const words = container.querySelectorAll<HTMLElement>('[data-word-item]');
+      if (!words.length) return;
+
+      gsap.fromTo(
+        words,
+        {
+          opacity: 0,
+          y: yOffset,
+          filter: 'blur(4px)',
+        },
+        {
+          opacity: 1,
+          y: 0,
+          filter: 'blur(0px)',
+          duration,
+          delay,
+          stagger,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity,filter',
+          ...(trigger === 'view'
+            ? {
+                scrollTrigger: {
+                  trigger: container,
+                  start: 'top 90%',
+                  once: true,
+                },
+              }
+            : {}),
+        }
+      );
+    }, ref);
+
+    return () => ctx.revert();
+  }, [delay, duration, reduced, stagger, text, trigger, yOffset]);
 
   if (reduced) {
     return <span className={className}>{text}</span>;
   }
 
   const tokens = text.split(/(\s+)/);
-  let wordIndex = 0;
 
   return (
     <span ref={ref} aria-label={text} className={`inline ${className}`}>
@@ -299,26 +394,15 @@ export const WordByWordText: React.FC<WordByWordTextProps> = ({
             </span>
           );
         }
-        const currentWordIndex = wordIndex++;
         return (
-          <motion.span
+          <span
             key={`word-${idx}-${token}`}
+            data-word-item
             aria-hidden="true"
-            initial={{ opacity: 0, y: yOffset, filter: 'blur(4px)' }}
-            animate={
-              shouldShow
-                ? { opacity: 1, y: 0, filter: 'blur(0px)' }
-                : { opacity: 0, y: yOffset, filter: 'blur(4px)' }
-            }
-            transition={{
-              duration,
-              delay: delay + currentWordIndex * stagger,
-              ease: STUDIO_EASE,
-            }}
             className={`inline-block will-change-transform ${wordClassName}`}
           >
             {token}
-          </motion.span>
+          </span>
         );
       })}
     </span>
@@ -522,6 +606,7 @@ export const TiltCard: React.FC<TiltCardProps> = ({
 
 interface AnimatedCounterProps {
   to: number;
+  prefix?: string;
   suffix?: string;
   duration?: number;
   className?: string;
@@ -529,12 +614,13 @@ interface AnimatedCounterProps {
 
 export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
   to,
+  prefix = '',
   suffix = '',
-  duration = 0.85,
+  duration = 0.95,
   className = '',
 }) => {
   const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, amount: 0.5 });
+  const inView = useInView(ref, { once: true, amount: 0.35 });
   const reduced = useReducedMotion();
   const [val, setVal] = useState(reduced ? to : 0);
 
@@ -554,6 +640,7 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
 
   return (
     <span ref={ref} className={`tabular-nums ${className}`}>
+      {prefix}
       {val}
       {suffix}
     </span>

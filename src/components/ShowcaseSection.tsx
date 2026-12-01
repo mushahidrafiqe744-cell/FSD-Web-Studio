@@ -104,25 +104,74 @@ const BrowserMockupCard: React.FC<BrowserMockupCardProps> = ({
     }
   }, [isCenter]);
 
+  const supportsHover = useSupportsHover();
+  const reduced = useReducedMotion();
+  const canTiltCard = isCenter && supportsHover && !reduced;
+
+  const tiltX = useMotionValue(0);
+  const tiltY = useMotionValue(0);
+  const spotX = useMotionValue(50);
+  const spotY = useMotionValue(50);
+  const spotOpacity = useMotionValue(0);
+
+  const springRotX = useSpring(tiltX, { stiffness: 240, damping: 24 });
+  const springRotY = useSpring(tiltY, { stiffness: 240, damping: 24 });
+  const cardSpotlight = useMotionTemplate`radial-gradient(360px circle at ${spotX}% ${spotY}%, rgba(185, 246, 202, 0.24), transparent 70%)`;
+
+  const handleCardMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canTiltCard) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / Math.max(rect.width, 1);
+    const py = (e.clientY - rect.top) / Math.max(rect.height, 1);
+    tiltY.set((px - 0.5) * 9);
+    tiltX.set((0.5 - py) * 7);
+    spotX.set(px * 100);
+    spotY.set(py * 100);
+    spotOpacity.set(1);
+  };
+
+  const handleCardLeave = () => {
+    tiltX.set(0);
+    tiltY.set(0);
+    spotOpacity.set(0);
+  };
+
   return (
-    <div
+    <motion.div
       role="button"
       tabIndex={0}
       aria-label={isCenter ? `Project: ${project.title}` : `Select ${project.title}`}
+      data-cursor={isCenter ? 'view' : undefined}
       onClick={isCenter ? undefined : onSelect}
+      onMouseMove={handleCardMove}
+      onMouseLeave={handleCardLeave}
       onKeyDown={(e) => {
         if ((e.key === 'Enter' || e.key === ' ') && !isCenter) {
           e.preventDefault();
           onSelect();
         }
       }}
-      className={`w-full h-full rounded-[26px] overflow-hidden flex flex-col transition-all duration-300 shadow-[0_30px_90px_rgba(0,0,0,0.65)] ${
-        isCenter ? 'ring-1 ring-white/20' : 'ring-1 ring-white/10 opacity-80 cursor-pointer'
-      }`}
       style={{
         background: '#FAF9F5',
+        ...(canTiltCard
+          ? {
+              transformPerspective: 1100,
+              rotateX: springRotX,
+              rotateY: springRotY,
+            }
+          : {}),
       }}
+      className={`relative w-full h-full rounded-[26px] overflow-hidden flex flex-col transition-all duration-300 shadow-[0_30px_90px_rgba(0,0,0,0.65)] ${
+        isCenter ? 'ring-1 ring-[#B9F6CA]/35' : 'ring-1 ring-white/10 opacity-80 cursor-pointer'
+      }`}
     >
+      {canTiltCard && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-30 transition-opacity duration-200"
+          style={{ background: cardSpotlight, opacity: spotOpacity }}
+        />
+      )}
       {/* 1. TOP MAC BROWSER HEADER */}
       <div className="h-10 px-3.5 bg-[#18181B] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 select-none">
         {/* Mac Traffic Lights */}
@@ -354,7 +403,7 @@ const BrowserMockupCard: React.FC<BrowserMockupCardProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };
 

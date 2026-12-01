@@ -12,6 +12,7 @@ import {
   STUDIO_EASE,
   StudioImage,
 } from './MotionPrimitives';
+import { scrollToTop } from './SmoothScrollController';
 
 interface FooterProps {
   onNavigate: (page: PageId, preselectedService?: string) => void;
@@ -185,7 +186,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <p>{STUDIO_INFO.tagline}</p>
             <MagneticButton
               type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              onClick={() => scrollToTop(false)}
               aria-label="Back to top"
               className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/8 hover:bg-[#B9F6CA] text-white/85 hover:text-[#101B16] border border-white/12 transition-colors cursor-pointer"
             >

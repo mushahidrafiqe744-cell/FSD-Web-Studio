@@ -6,6 +6,7 @@ import type { AdminStatus, PageId, TeamMember } from '../types';
 import {
   AnimatedText,
   MagneticButton,
+  ParallaxBox,
   ScrollReveal,
   StaggerContainer,
   StaggerItem,
@@ -123,12 +124,14 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
 
         <ScrollReveal direction="up" delay={0.05} className="mb-10">
           <div className="group relative h-[200px] sm:h-[250px] lg:h-[280px] w-full rounded-3xl overflow-hidden bg-[#101B16] border border-[#101B16]/10 shadow-[0_12px_32px_rgba(16,27,22,0.08)]">
-            <StudioImage
-              src={STUDIO_IMAGES.teamCollaboration}
-              alt="FSD Web Studio multidisciplinary team collaborating on web architecture and UI design"
-              fallbackTitle="FSD Web Studio Collaboration"
-              className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
-            />
+            <ParallaxBox offset={10} className="w-full h-[112%] -mt-[3%]">
+              <StudioImage
+                src={STUDIO_IMAGES.teamCollaboration}
+                alt="FSD Web Studio multidisciplinary team collaborating on web architecture and UI design"
+                fallbackTitle="FSD Web Studio Collaboration"
+                className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
+              />
+            </ParallaxBox>
             <div
               aria-hidden="true"
               className="absolute inset-0 bg-gradient-to-t from-[#101B16]/88 via-[#101B16]/35 to-transparent"
