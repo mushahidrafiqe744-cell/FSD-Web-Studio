@@ -49,20 +49,20 @@ export function normalizeExternalUrl(url?: string): string | undefined {
   }
 }
 
-export const HERO_BACKDROP_IMAGE = '/src/assets/images/hero_forest_lime_3d_1795607201551.jpg';
+export const HERO_BACKDROP_IMAGE = '/assets/images/hero_forest_lime_3d_1795607201551.jpg';
 
 export const STUDIO_IMAGES = {
-  heroBackdrop: '/src/assets/images/hero_forest_lime_3d_1795607201551.jpg',
-  heroMockupPreview: '/src/assets/images/hero_abstract_3d_web_1795605203405.jpg',
-  aboutWorkspace: '/src/assets/images/about_studio_workspace_1795605206388.jpg',
-  teamCollaboration: '/src/assets/images/studio_team_collaboration_1795692313362.jpg',
-  ctaBackdrop: '/src/assets/images/cta_architectural_backdrop_1795692313261.jpg',
-  portfolioCraft: '/src/assets/images/project_portfolio_minimal_1795607202030.jpg',
-  discoveryStudio: '/src/assets/images/process_discovery_strategy_1795692312859.jpg',
-  launchStudio: '/src/assets/images/process_launch_deployment_1795692312983.jpg',
-  uiuxCraft: '/src/assets/images/service_uiux_design_1795692310972.jpg',
-  responsiveCraft: '/src/assets/images/service_website_redesign_1795692312427.jpg',
-  teamLoginIllustration: '/src/assets/images/team_login_collaboration_1796043977068.jpg',
+  heroBackdrop: '/assets/images/hero_forest_lime_3d_1795607201551.jpg',
+  heroMockupPreview: '/assets/images/hero_abstract_3d_web_1795605203405.jpg',
+  aboutWorkspace: '/assets/images/about_studio_workspace_1795605206388.jpg',
+  teamCollaboration: '/assets/images/studio_team_collaboration_1795692313362.jpg',
+  ctaBackdrop: '/assets/images/cta_architectural_backdrop_1795692313261.jpg',
+  portfolioCraft: '/assets/images/project_portfolio_minimal_1795607202030.jpg',
+  discoveryStudio: '/assets/images/process_discovery_strategy_1795692312859.jpg',
+  launchStudio: '/assets/images/process_launch_deployment_1795692312983.jpg',
+  uiuxCraft: '/assets/images/service_uiux_design_1795692310972.jpg',
+  responsiveCraft: '/assets/images/service_website_redesign_1795692312427.jpg',
+  teamLoginIllustration: '/assets/images/team_login_collaboration_1796043977068.jpg',
 };
 
 export const SERVICES: ServiceItem[] = [
@@ -72,7 +72,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'Website Development',
     description:
       'Custom, responsive business websites engineered with clean code, fast load times, and clear paths to inquiry.',
-    image: '/src/assets/images/portfolio_corporate_enterprise_1795605205814.jpg',
+    image: '/assets/images/portfolio_corporate_enterprise_1795605205814.jpg',
     iconName: 'Globe',
     deliverables: [
       'Responsive layouts across mobile, tablet, and desktop',
@@ -87,7 +87,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'E-Commerce Development',
     description:
       'Modern online stores designed for effortless product discovery, mobile shopping, and smooth checkout experiences.',
-    image: '/src/assets/images/portfolio_ecommerce_store_1795605205063.jpg',
+    image: '/assets/images/portfolio_ecommerce_store_1795605205063.jpg',
     iconName: 'ShoppingBag',
     deliverables: [
       'Product catalog, category filtering, and shopping cart',
@@ -102,7 +102,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'UI/UX Design',
     description:
       'Minimal, user-centered interface systems and prototypes that make complex digital products intuitive to use.',
-    image: '/src/assets/images/service_uiux_design_1795692310972.jpg',
+    image: '/assets/images/service_uiux_design_1795692310972.jpg',
     iconName: 'Palette',
     deliverables: [
       'User flow mapping, wireframes, and visual hierarchy',
@@ -117,7 +117,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'Web Applications',
     description:
       'Scalable custom web apps, client portals, and internal dashboards tailored to your specific operational workflows.',
-    image: '/src/assets/images/portfolio_fintech_platform_1795605205058.jpg',
+    image: '/assets/images/portfolio_fintech_platform_1795605205058.jpg',
     iconName: 'Cpu',
     deliverables: [
       'Custom React and TypeScript application architecture',
@@ -132,7 +132,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'Landing Page Development',
     description:
       'Focused, high-clarity landing pages built for marketing campaigns, product launches, and direct lead capture.',
-    image: '/src/assets/images/portfolio_saas_landing_1795605206919.jpg',
+    image: '/assets/images/portfolio_saas_landing_1795605206919.jpg',
     iconName: 'LayoutTemplate',
     deliverables: [
       'Conversion-focused section flow and clear CTAs',
@@ -147,7 +147,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'SEO & Optimization',
     description:
       'Technical SEO foundations, semantic structure, and Core Web Vitals tuning to improve search visibility and speed.',
-    image: '/src/assets/images/service_seo_analytics_1795692311402.jpg',
+    image: '/assets/images/service_seo_analytics_1795692311402.jpg',
     iconName: 'Search',
     deliverables: [
       'Metadata, OpenGraph, and Schema.org structured data',
@@ -162,7 +162,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'Website Redesign',
     description:
       'Thoughtful modernization of outdated websites into crisp, mobile-ready platforms aligned with your current brand.',
-    image: '/src/assets/images/service_website_redesign_1795692312427.jpg',
+    image: '/assets/images/service_website_redesign_1795692312427.jpg',
     iconName: 'RefreshCw',
     deliverables: [
       'UX review of existing pages and navigation bottlenecks',
@@ -177,7 +177,7 @@ export const SERVICES: ServiceItem[] = [
     title: 'Website Maintenance',
     description:
       'Dependable ongoing updates, security checks, backups, and performance monitoring to keep your site running smoothly.',
-    image: '/src/assets/images/service_maintenance_code_1795692311353.jpg',
+    image: '/assets/images/service_maintenance_code_1795692311353.jpg',
     iconName: 'ShieldCheck',
     deliverables: [
       'Regular content, UI, and dependency updates',
@@ -195,7 +195,7 @@ export const PROCESS_STAGES: ProcessStage[] = [
     description:
       'We align on your business goals, target audience, content structure, and technical scope before any design begins.',
     output: 'Scope & Sitemap',
-    image: '/src/assets/images/process_discovery_strategy_1795692312859.jpg',
+    image: '/assets/images/process_discovery_strategy_1795692312859.jpg',
   },
   {
     number: '02',
@@ -203,7 +203,7 @@ export const PROCESS_STAGES: ProcessStage[] = [
     description:
       'We craft clean, minimalist layouts and responsive user journeys tailored to build trust and guide visitor action.',
     output: 'UI/UX Direction',
-    image: '/src/assets/images/service_uiux_design_1795692310972.jpg',
+    image: '/assets/images/service_uiux_design_1795692310972.jpg',
   },
   {
     number: '03',
@@ -211,7 +211,7 @@ export const PROCESS_STAGES: ProcessStage[] = [
     description:
       'We engineer your website or web app with modern TypeScript, React, Tailwind CSS, and smooth motion interactions.',
     output: 'Responsive Build',
-    image: '/src/assets/images/service_maintenance_code_1795692311353.jpg',
+    image: '/assets/images/service_maintenance_code_1795692311353.jpg',
   },
   {
     number: '04',
@@ -219,7 +219,7 @@ export const PROCESS_STAGES: ProcessStage[] = [
     description:
       'We verify cross-device responsiveness, SEO metadata, and speed performance, then deploy cleanly with ongoing support.',
     output: 'Live Deployment',
-    image: '/src/assets/images/process_launch_deployment_1795692312983.jpg',
+    image: '/assets/images/process_launch_deployment_1795692312983.jpg',
   },
 ];
 
@@ -228,42 +228,42 @@ export const WHY_CHOOSE_US: WhyChooseItem[] = [
     title: 'Modern design',
     description:
       'Minimalist typography, balanced whitespace, and intentional visual hierarchy that position your brand with authority.',
-    image: '/src/assets/images/hero_abstract_3d_web_1795605203405.jpg',
+    image: '/assets/images/hero_abstract_3d_web_1795605203405.jpg',
     iconName: 'Sparkles',
   },
   {
     title: 'Mobile-first development',
     description:
       'Every interface is structured to feel effortless on smartphones, tablets, and wide desktop screens alike.',
-    image: '/src/assets/images/service_website_redesign_1795692312427.jpg',
+    image: '/assets/images/service_website_redesign_1795692312427.jpg',
     iconName: 'Smartphone',
   },
   {
     title: 'Fast performance',
     description:
       'Lean codebases, optimized imagery, and zero unnecessary bloat so visitors never wait for pages to load.',
-    image: '/src/assets/images/service_seo_analytics_1795692311402.jpg',
+    image: '/assets/images/service_seo_analytics_1795692311402.jpg',
     iconName: 'Zap',
   },
   {
     title: 'Client-focused approach',
     description:
       'We measure every design and technical choice against how clearly it serves your customers and business objectives.',
-    image: '/src/assets/images/studio_team_collaboration_1795692313362.jpg',
+    image: '/assets/images/studio_team_collaboration_1795692313362.jpg',
     iconName: 'Users',
   },
   {
     title: 'Reliable communication',
     description:
       'Direct updates, clear milestones, and quick WhatsApp and email responsiveness from kickoff through launch.',
-    image: '/src/assets/images/about_studio_workspace_1795605206388.jpg',
+    image: '/assets/images/about_studio_workspace_1795605206388.jpg',
     iconName: 'MessageSquare',
   },
   {
     title: 'Custom solutions',
     description:
       'No cookie-cutter templates—every website, storefront, and web application is built around your exact needs.',
-    image: '/src/assets/images/portfolio_saas_landing_1795605206919.jpg',
+    image: '/assets/images/portfolio_saas_landing_1795605206919.jpg',
     iconName: 'Sliders',
   },
 ];
@@ -277,7 +277,7 @@ export const TESTIMONIALS: TestimonialItem[] = [
     authorPlaceholder: 'Client Name (Sample)',
     rolePlaceholder: 'Founder, Business Website Client',
     projectCategory: 'Website Development',
-    image: '/src/assets/images/project_business_corporate_1795607201341.jpg',
+    image: '/assets/images/project_business_corporate_1795607201341.jpg',
   },
   {
     id: 'sample-2',
@@ -287,7 +287,7 @@ export const TESTIMONIALS: TestimonialItem[] = [
     authorPlaceholder: 'Client Name (Sample)',
     rolePlaceholder: 'Director, E-Commerce Brand',
     projectCategory: 'E-Commerce Development',
-    image: '/src/assets/images/project_ecommerce_botanical_1795607200381.jpg',
+    image: '/assets/images/project_ecommerce_botanical_1795607200381.jpg',
   },
   {
     id: 'sample-3',
@@ -297,7 +297,7 @@ export const TESTIMONIALS: TestimonialItem[] = [
     authorPlaceholder: 'Client Name (Sample)',
     rolePlaceholder: 'Product Lead, SaaS Startup',
     projectCategory: 'Web Applications',
-    image: '/src/assets/images/project_webapp_dashboard_1795607202327.jpg',
+    image: '/assets/images/project_webapp_dashboard_1795607202327.jpg',
   },
 ];
 
@@ -481,11 +481,11 @@ export const PROJECT_CATEGORIES = [
 ];
 
 export const CINEMA_BACKDROPS = [
-  { src: '/src/assets/images/cinema_bg_mountain_1795693392429.jpg', label: 'Alpine Twilight' },
-  { src: '/src/assets/images/cinema_bg_desert_1795693393258.jpg', label: 'Dusk Dunes' },
-  { src: '/src/assets/images/cinema_bg_road_1795693393136.jpg', label: 'Nordic Valley Road' },
-  { src: '/src/assets/images/cinema_bg_nightsky_1795693394167.jpg', label: 'Aurora Night Sky' },
-  { src: '/src/assets/images/cinema_bg_coastal_1795693394638.jpg', label: 'Coastal Highway' },
+  { src: '/assets/images/cinema_bg_mountain_1795693392429.jpg', label: 'Alpine Twilight' },
+  { src: '/assets/images/cinema_bg_desert_1795693393258.jpg', label: 'Dusk Dunes' },
+  { src: '/assets/images/cinema_bg_road_1795693393136.jpg', label: 'Nordic Valley Road' },
+  { src: '/assets/images/cinema_bg_nightsky_1795693394167.jpg', label: 'Aurora Night Sky' },
+  { src: '/assets/images/cinema_bg_coastal_1795693394638.jpg', label: 'Coastal Highway' },
 ];
 
 export const DEFAULT_PROJECTS: ProjectItem[] = [
@@ -493,7 +493,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'al-quran-platform',
     title: 'Al-Quran – The Divine Guidance',
     category: 'Web Applications',
-    thumbnail: '/src/assets/images/project_webapp_dashboard_1795607202327.jpg',
+    thumbnail: '/assets/images/project_webapp_dashboard_1795607202327.jpg',
     description:
       'Modern digital Islamic platform and interactive Quran web application with surah navigation, translations, and clean typography.',
     overview:
@@ -516,7 +516,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'aqsa-ramzan-portfolio',
     title: 'Aqsa Ramzan — Graphic Designer Portfolio',
     category: 'Portfolio Websites',
-    thumbnail: '/src/assets/images/project_portfolio_minimal_1795607202030.jpg',
+    thumbnail: '/assets/images/project_portfolio_minimal_1795607202030.jpg',
     description:
       'Creative graphic designer & brand identity portfolio showcasing interactive case studies, client testimonials, and UI/UX work.',
     overview:
@@ -539,7 +539,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'mba-academy-portal',
     title: 'MBA Academy — Tuition & Student Portal',
     category: 'Web Applications',
-    thumbnail: '/src/assets/images/portfolio_fintech_platform_1795605205058.jpg',
+    thumbnail: '/assets/images/portfolio_fintech_platform_1795605205058.jpg',
     description:
       'All-in-one tuition academy management system with Supabase backend, student attendance tracking, fee records, and academic portals.',
     overview:
@@ -562,7 +562,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'aurelle-house-booking',
     title: 'Aurelle House — Marrakech Retreat',
     category: 'Business Websites',
-    thumbnail: '/src/assets/images/about_studio_workspace_1795605206388.jpg',
+    thumbnail: '/assets/images/about_studio_workspace_1795605206388.jpg',
     description:
       'Discover Aurelle House, a private retreat in the Marrakech Palmeraie. Thoughtful stays, exceptional dining, and a slower kind of luxury.',
     overview:
@@ -585,7 +585,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'quaid-day-tribute',
     title: '25 December — Quaid-e-Azam Day Tribute',
     category: 'Web Applications',
-    thumbnail: '/src/assets/images/portfolio_corporate_enterprise_1795605205814.jpg',
+    thumbnail: '/assets/images/portfolio_corporate_enterprise_1795605205814.jpg',
     description:
       'A premium, cinematic digital museum & interactive tribute commemorating the birth anniversary and visionary legacy of Quaid-e-Azam Muhammad Ali Jinnah.',
     overview:
@@ -608,7 +608,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'we-versity-platform',
     title: 'We-Versity Platform',
     category: 'Web Applications',
-    thumbnail: '/src/assets/images/service_uiux_design_1795692310972.jpg',
+    thumbnail: '/assets/images/service_uiux_design_1795692310972.jpg',
     description:
       'Software house and digital web agency platform built for showcasing interactive services, course discovery, and agency projects.',
     overview:
@@ -631,7 +631,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'aura-experience',
     title: 'Aura Web Experience',
     category: 'E-Commerce',
-    thumbnail: '/src/assets/images/portfolio_ecommerce_store_1795605205063.jpg',
+    thumbnail: '/assets/images/portfolio_ecommerce_store_1795605205063.jpg',
     description:
       'Luxe e-commerce storefront and inventory platform featuring curated collections, visual storytelling, and minimalist UI design.',
     overview:
@@ -654,7 +654,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'apna-bazaar-storefront',
     title: 'Apna Bazaar Storefront',
     category: 'E-Commerce',
-    thumbnail: '/src/assets/images/project_ecommerce_botanical_1795607200381.jpg',
+    thumbnail: '/assets/images/project_ecommerce_botanical_1795607200381.jpg',
     description:
       'Feature-rich e-commerce marketplace and reselling platform designed for effortless product discovery and fast checkout.',
     overview:
@@ -677,7 +677,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'raja-restaurant',
     title: 'Raja Restaurant',
     category: 'Business Websites',
-    thumbnail: '/src/assets/images/portfolio_saas_landing_1795605206919.jpg',
+    thumbnail: '/assets/images/portfolio_saas_landing_1795605206919.jpg',
     description:
       'Atmospheric culinary dining website showcasing gourmet menus, online reservation inquiries, and signature specialties.',
     overview:
@@ -700,7 +700,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'prime-drive-website',
     title: 'Prime Drive Rentals',
     category: 'Web Applications',
-    thumbnail: '/src/assets/images/service_website_redesign_1795692312427.jpg',
+    thumbnail: '/assets/images/service_website_redesign_1795692312427.jpg',
     description:
       'Premium automotive booking and vehicle rental platform featuring dynamic fleet filters, transparent rates, and reservations.',
     overview:
@@ -723,7 +723,7 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
     id: 'stratech-solutions',
     title: 'Stratech Solutions',
     category: 'Business Websites',
-    thumbnail: '/src/assets/images/project_business_corporate_1795607201341.jpg',
+    thumbnail: '/assets/images/project_business_corporate_1795607201341.jpg',
     description:
       'Innovative engineering & construction corporate website with structured service tracks, project showcases, and client consultation funnels.',
     overview:
@@ -752,7 +752,7 @@ export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
     specialty: 'Website Development, Frontend Development, Modern UI Design',
     bio: 'Passionate web developer creating modern, responsive and professional digital experiences that help businesses grow.',
     skills: ['Website Development', 'Frontend Development', 'Modern UI Design', 'React & TypeScript', 'Responsive UI'],
-    photoUrl: '/src/assets/images/team_portrait_abdullah_custom.png',
+    photoUrl: '/assets/images/team_portrait_abdullah_custom.png',
     portfolioUrl: 'https://glowing-octo-winner-rust.vercel.app/',
     isFeatured: true,
     isVisible: true,
@@ -764,7 +764,7 @@ export const DEFAULT_TEAM_MEMBERS: TeamMember[] = [
     specialty: 'Interface Systems & Server Architecture',
     bio: 'Shapes intuitive user interfaces and engineers reliable backend APIs, databases, and scalable application logic.',
     skills: ['UI/UX Design', 'Backend APIs', 'System Architecture'],
-    photoUrl: '/src/assets/images/team_portrait_mushahid_custom.png',
+    photoUrl: '/assets/images/team_portrait_mushahid_custom.png',
     portfolioUrl: 'https://mushahidhussain196.vercel.app/',
     isVisible: true,
   },
@@ -829,7 +829,7 @@ export const TEAM_SPOTLIGHT_MEMBERS: TeamSpotlightItem[] = [
     id: 'mushahid-hussain',
     name: 'Mushahid Hussain',
     designation: 'FULL STACK WEB DEVELOPMENT / CLAUDE ENGINEERING',
-    portrait: '/src/assets/images/team_portrait_mushahid_custom.png',
+    portrait: '/assets/images/team_portrait_mushahid_custom.png',
     portfolioUrl: 'https://mushahidhussain196.vercel.app/',
     isTransparentCutout: true,
     zClass: 'z-10 hover:z-40',
@@ -849,7 +849,7 @@ export const TEAM_SPOTLIGHT_MEMBERS: TeamSpotlightItem[] = [
     id: 'm-abdullah',
     name: 'M.Abdullah',
     designation: 'FOUNDER DEVELOPER',
-    portrait: '/src/assets/images/team_portrait_abdullah_custom.png',
+    portrait: '/assets/images/team_portrait_abdullah_custom.png',
     portfolioUrl: 'https://glowing-octo-winner-rust.vercel.app/',
     isTransparentCutout: true,
     zClass: 'z-20 hover:z-40',

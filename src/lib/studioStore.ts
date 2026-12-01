@@ -1,0 +1,677 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { NextRequest } from 'next/server';
+
+export interface StoredProject {
+  id: string;
+  title: string;
+  category: string;
+  thumbnail: string;
+  description: string;
+  overview: string;
+  highlights: string[];
+  techStack: string[];
+  liveDemoUrl?: string;
+  year?: string;
+  badgeTag?: string;
+  priceTag?: string;
+  previewHeadline: string;
+  previewSubheadline: string;
+  isSample?: boolean;
+}
+
+export interface StoredTeamMember {
+  id: string;
+  fullName: string;
+  jobTitle: string;
+  specialty?: string;
+  bio: string;
+  skills?: string[];
+  photoUrl?: string;
+  linkedinUrl?: string;
+  githubUrl?: string;
+  portfolioUrl?: string;
+  secondaryUrl?: string;
+  secondaryType?: 'github' | 'portfolio';
+  isFeatured?: boolean;
+  isVisible?: boolean;
+}
+
+export interface StoredInquiry {
+  id: string;
+  orderCode: string;
+  name: string;
+  email: string;
+  whatsapp: string;
+  businessName: string;
+  projectType: string;
+  budget: string;
+  description: string;
+  selectedScopes: string[];
+  createdAt: string;
+}
+
+export interface StudioStore {
+  storeVersion?: number;
+  projects: StoredProject[];
+  teamMembers: StoredTeamMember[];
+  inquiries: StoredInquiry[];
+  adminPasscodeHash: string | null;
+}
+
+const CURRENT_STORE_VERSION = 4;
+
+export const DEFAULT_PROJECTS: StoredProject[] = [
+  {
+    id: 'al-quran-platform',
+    title: 'Al-Quran – The Divine Guidance',
+    category: 'Web Applications',
+    thumbnail: '/assets/images/project_webapp_dashboard_1795607202327.jpg',
+    description:
+      'Modern digital Islamic platform and interactive Quran web application with surah navigation, translations, and clean typography.',
+    overview:
+      'An elegant digital portal offering access to the Noble Quran with verse-by-verse recitation, translations, and spiritual reflection tools in a tranquil interface.',
+    highlights: [
+      'Complete Surah & Ayah navigation and reading view',
+      'Multi-language translation and audio recitation streaming',
+      'Minimalist reverent typography and accessible UI',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Islamic Tech'],
+    liveDemoUrl: 'https://al-quran-beryl.vercel.app/',
+    year: '2024',
+    badgeTag: 'Divine Guidance',
+    priceTag: 'Web Application',
+    previewHeadline: 'Al-Quran – The Divine Guidance and Wisdom.',
+    previewSubheadline: 'Explore the holy text with crystal-clear typography and seamless navigation.',
+    isSample: false,
+  },
+  {
+    id: 'aqsa-ramzan-portfolio',
+    title: 'Aqsa Ramzan — Graphic Designer Portfolio',
+    category: 'Portfolio Websites',
+    thumbnail: '/assets/images/project_portfolio_minimal_1795607202030.jpg',
+    description:
+      'Creative graphic designer & brand identity portfolio showcasing interactive case studies, client testimonials, and UI/UX work.',
+    overview:
+      'Official portfolio of Aqsa Ramzan featuring logo design, brand identity systems, social media campaigns, print collateral, and digital presentation design.',
+    highlights: [
+      'Curated design case studies and client reviews',
+      'Custom logo marks, color theory, and visual brand kits',
+      'Smooth responsive motion layout engineered with precision',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Brand & UI/UX'],
+    liveDemoUrl: 'https://aqsa-ramzan-graphics-designer-portf-hazel.vercel.app/',
+    year: '2024',
+    badgeTag: 'Brand & UI/UX Studio',
+    priceTag: 'Full Stack',
+    previewHeadline: 'Designing brands that people remember.',
+    previewSubheadline: 'Modern, clean, and memorable visual design and digital identities.',
+    isSample: false,
+  },
+  {
+    id: 'mba-academy-portal',
+    title: 'MBA Academy — Tuition & Student Portal',
+    category: 'Web Applications',
+    thumbnail: '/assets/images/portfolio_fintech_platform_1795605205058.jpg',
+    description:
+      'All-in-one tuition academy management system with Supabase backend, student attendance tracking, fee records, and academic portals.',
+    overview:
+      'Engineered to streamline academic administration with real-time student and teacher portals, fee management, and structured curriculum tracking.',
+    highlights: [
+      'Dedicated student, parent, and faculty portals',
+      'Supabase database integration for attendance and fee ledgers',
+      'Responsive dashboard optimized for mobile and desktop use',
+    ],
+    techStack: ['React', 'TypeScript', 'Supabase', 'Tailwind CSS'],
+    liveDemoUrl: 'https://mba-academy-6611-84sn.vercel.app/',
+    year: '2024',
+    badgeTag: 'EdTech Portal',
+    priceTag: 'Academy System',
+    previewHeadline: 'All-in-One Tuition Academy Management System.',
+    previewSubheadline: 'Unified portals for students, educators, attendance, and fee administration.',
+    isSample: false,
+  },
+  {
+    id: 'aurelle-house-booking',
+    title: 'Aurelle House — Marrakech Retreat',
+    category: 'Business Websites',
+    thumbnail: '/assets/images/about_studio_workspace_1795605206388.jpg',
+    description:
+      'Discover Aurelle House, a private retreat in the Marrakech Palmeraie. Thoughtful stays, exceptional dining, and a slower kind of luxury.',
+    overview:
+      'High-end hospitality and sanctuary reservation portal designed for exclusive villa bookings, curated culinary experiences, and tranquil escapes.',
+    highlights: [
+      'Seamless room & villa reservation and booking engine',
+      'Immersive editorial imagery and architectural aesthetics',
+      'Private dining, spa, and personalized concierge scheduling',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Hospitality'],
+    liveDemoUrl: 'https://aurelle-house-booking.vercel.app/',
+    year: '2024',
+    badgeTag: 'Boutique Stays',
+    priceTag: 'Luxury Booking',
+    previewHeadline: 'A quieter kind of extraordinary.',
+    previewSubheadline: 'Thoughtful stays, exceptional dining, and a slower kind of luxury.',
+    isSample: false,
+  },
+  {
+    id: 'quaid-day-tribute',
+    title: '25 December — Quaid-e-Azam Day Tribute',
+    category: 'Web Applications',
+    thumbnail: '/assets/images/portfolio_corporate_enterprise_1795605205814.jpg',
+    description:
+      'A premium, cinematic digital museum & interactive tribute commemorating the birth anniversary and visionary legacy of Quaid-e-Azam Muhammad Ali Jinnah.',
+    overview:
+      'Cinematic archival tribute experience detailing the historic milestones, iconic speeches, rare photographs, and foundational values of the Father of the Nation.',
+    highlights: [
+      'Interactive historical timeline and archival speeches',
+      'Cinematic audio-visual storytelling with rich typography',
+      'Responsive high-performance digital museum layout',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Digital Museum'],
+    liveDemoUrl: 'https://25-december-quaid-e-azam-day-tribut.vercel.app/',
+    year: '2024',
+    badgeTag: 'Cinematic Tribute',
+    priceTag: 'Interactive Exhibit',
+    previewHeadline: 'Commemorating the legacy of the Father of the Nation.',
+    previewSubheadline: 'An interactive digital museum honoring Quaid-e-Azam Muhammad Ali Jinnah.',
+    isSample: false,
+  },
+  {
+    id: 'we-versity-platform',
+    title: 'We-Versity Platform',
+    category: 'Web Applications',
+    thumbnail: '/assets/images/service_uiux_design_1795692310972.jpg',
+    description:
+      'Software house and digital web agency platform built for showcasing interactive services, course discovery, and agency projects.',
+    overview:
+      'Engineered with a clean React and Tailwind CSS architecture to deliver fast page loading, client onboarding workflows, and responsive digital workspaces.',
+    highlights: [
+      'Interactive agency showcase and client onboarding workflows',
+      'Clean navigation and responsive multi-device layout',
+      'Direct integration with modern web services',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Web App'],
+    liveDemoUrl: 'https://we-versity.vercel.app',
+    year: '2024',
+    badgeTag: 'Agency Portal',
+    priceTag: 'Live Vercel',
+    previewHeadline: 'Empowering digital learning and modern web craft.',
+    previewSubheadline: 'Explore structured capabilities and interactive client workspaces.',
+    isSample: false,
+  },
+  {
+    id: 'aura-experience',
+    title: 'Aura Web Experience',
+    category: 'E-Commerce',
+    thumbnail: '/assets/images/portfolio_ecommerce_store_1795605205063.jpg',
+    description:
+      'Luxe e-commerce storefront and inventory platform featuring curated collections, visual storytelling, and minimalist UI design.',
+    overview:
+      'Created to showcase premium products and curated collections with refined typographic hierarchy, inventory tracking, and fluid motion interactions.',
+    highlights: [
+      'Luxe product catalog with live inventory management',
+      'Smooth responsive design and fast page rendering',
+      'Minimalist aesthetic engineered for brand impact',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Motion'],
+    liveDemoUrl: 'https://aura-delta-khaki.vercel.app',
+    year: '2024',
+    badgeTag: 'Luxe Storefront',
+    priceTag: 'E-Commerce',
+    previewHeadline: 'Minimalist luxury storefront and inventory experience.',
+    previewSubheadline: 'Immersive digital commerce engineered with precision.',
+    isSample: false,
+  },
+  {
+    id: 'apna-bazaar-storefront',
+    title: 'Apna Bazaar Storefront',
+    category: 'E-Commerce',
+    thumbnail: '/assets/images/project_ecommerce_botanical_1795607200381.jpg',
+    description:
+      'Feature-rich e-commerce marketplace and reselling platform designed for effortless product discovery and fast checkout.',
+    overview:
+      'Built for high-volume retail browsing with category filtering, reselling tools, secure cart workflows, and responsive mobile shopping.',
+    highlights: [
+      'Extensive product catalog and category filtering',
+      'Streamlined cart and mobile-ready checkout flow',
+      'Optimized performance across all devices',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'E-Commerce'],
+    liveDemoUrl: 'https://apna-bazaar-117vercelapp.vercel.app',
+    year: '2024',
+    badgeTag: 'Online Marketplace',
+    priceTag: 'E-Commerce',
+    previewHeadline: 'Your trusted online shopping and reselling destination.',
+    previewSubheadline: 'Discover great products with instant search and smooth checkout.',
+    isSample: false,
+  },
+  {
+    id: 'raja-restaurant',
+    title: 'Raja Restaurant',
+    category: 'Business Websites',
+    thumbnail: '/assets/images/portfolio_saas_landing_1795605206919.jpg',
+    description:
+      'Atmospheric culinary dining website showcasing gourmet menus, online reservation inquiries, and signature specialties.',
+    overview:
+      'Designed for a distinguished culinary destination to highlight food aesthetics, chef recommendations, and frictionless online table reservations.',
+    highlights: [
+      'Interactive digital dining menu with category tabs',
+      'Direct table reservation and WhatsApp booking integration',
+      'Vibrant imagery and warm hospitality ambiance',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Hospitality'],
+    liveDemoUrl: 'https://raja-restaurant.vercel.app/',
+    year: '2024',
+    badgeTag: 'Dining & Menu',
+    priceTag: 'Hospitality',
+    previewHeadline: 'Gourmet dining and authentic hospitality.',
+    previewSubheadline: 'Explore signature flavors, chef menus, and reserve your table online.',
+    isSample: false,
+  },
+  {
+    id: 'prime-drive-website',
+    title: 'Prime Drive Rentals',
+    category: 'Web Applications',
+    thumbnail: '/assets/images/service_website_redesign_1795692312427.jpg',
+    description:
+      'Premium automotive booking and vehicle rental platform featuring dynamic fleet filters, transparent rates, and reservations.',
+    overview:
+      'Engineered as a modern car rental portal with vehicle availability checks, pricing calculators, and responsive mobile booking flows.',
+    highlights: [
+      'Comprehensive vehicle fleet catalog with category filters',
+      'Instant rental calculator and reservation scheduling',
+      'Mobile-first responsive interface with verified security',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Fleet Booking'],
+    liveDemoUrl: 'https://prime-drive-website.vercel.app/',
+    year: '2024',
+    badgeTag: 'Fleet Booking',
+    priceTag: 'Web Application',
+    previewHeadline: 'Next-generation luxury and business car rentals.',
+    previewSubheadline: 'Reserve your premium vehicle in minutes with clear rates and instant confirmation.',
+    isSample: false,
+  },
+  {
+    id: 'stratech-solutions',
+    title: 'Stratech Solutions',
+    category: 'Business Websites',
+    thumbnail: '/assets/images/project_business_corporate_1795607201341.jpg',
+    description:
+      'Innovative engineering & construction corporate website with structured service tracks, project showcases, and client consultation funnels.',
+    overview:
+      'Built for an engineering and construction enterprise to communicate technical capabilities, executive case studies, and corporate partnerships.',
+    highlights: [
+      'Clear engineering capabilities and project tracks',
+      'Executive consultation intake and client scheduling',
+      'Modern institutional design with authoritative typography',
+    ],
+    techStack: ['React', 'TypeScript', 'Tailwind CSS', 'Corporate'],
+    liveDemoUrl: 'https://stratech-theta.vercel.app/',
+    year: '2024',
+    badgeTag: 'Engineering Firm',
+    priceTag: 'Business Site',
+    previewHeadline: 'Innovative Engineering & Construction.',
+    previewSubheadline: 'Advisory clarity, engineering discipline, and structural excellence.',
+    isSample: false,
+  },
+];
+
+export const DEFAULT_TEAM_MEMBERS: StoredTeamMember[] = [
+  {
+    id: 'member-m-abdullah',
+    fullName: 'M. Abdullah',
+    jobTitle: 'Founder Developer',
+    specialty: 'Website Development, Frontend Development, Modern UI Design',
+    bio: 'Passionate web developer creating modern, responsive and professional digital experiences that help businesses grow.',
+    skills: ['Website Development', 'Frontend Development', 'Modern UI Design', 'React & TypeScript', 'Responsive UI'],
+    photoUrl: '/assets/images/team_portrait_abdullah_custom.png',
+    portfolioUrl: 'https://glowing-octo-winner-rust.vercel.app/',
+    isFeatured: true,
+    isVisible: true,
+  },
+  {
+    id: 'member-mushahid-hussain',
+    fullName: 'Mushahid Hussain',
+    jobTitle: 'UI/UX Designer & Backend Developer',
+    specialty: 'Interface Systems & Server Architecture',
+    bio: 'Shapes intuitive user interfaces and engineers reliable backend APIs, databases, and scalable application logic.',
+    skills: ['UI/UX Design', 'Backend APIs', 'System Architecture'],
+    photoUrl: '/assets/images/team_portrait_mushahid_custom.png',
+    portfolioUrl: 'https://mushahidhussain196.vercel.app/',
+    isVisible: true,
+  },
+  {
+    id: 'member-m-asad',
+    fullName: 'M. Asad',
+    jobTitle: 'Frontend Developer',
+    specialty: 'Interactive Interfaces & Performance',
+    bio: 'Builds responsive, accessible React and TypeScript interfaces with smooth motion interactions and fast rendering.',
+    skills: ['Frontend Engineering', 'React', 'Responsive Layouts'],
+    photoUrl: '/assets/aistudio/image_a12681a9.png',
+    portfolioUrl: 'https://asad-web-rg2x.vercel.app/',
+    isVisible: true,
+  },
+  {
+    id: 'member-m-zain',
+    fullName: 'Rizwan Ahmad',
+    jobTitle: 'GRAPHIC DESIGNER (INTERN) / DEVELOPER',
+    specialty: 'Graphic Design & Frontend Development',
+    bio: 'Crafts clean visual design systems and responsive front-end interfaces with attention to detail and polish.',
+    skills: ['Graphic Design', 'UI/UX', 'Frontend Development'],
+    photoUrl: '/assets/aistudio/image_710a4c43.png',
+    portfolioUrl: 'https://rizwanwebdeveloper.vercel.app',
+    isVisible: true,
+  },
+  {
+    id: 'member-all-team-seo',
+    fullName: 'All Team',
+    jobTitle: 'SEO Specialist',
+    specialty: 'Technical SEO & Search Visibility',
+    bio: 'Optimizes technical search structure, metadata, Core Web Vitals, and organic visibility for client websites.',
+    skills: ['Technical SEO', 'Core Web Vitals', 'Search Optimization'],
+    photoUrl: '/assets/images/all_team_seo.jpg',
+    isVisible: true,
+  },
+  {
+    id: 'member-m-ahtasham',
+    fullName: 'M. Ahtasham',
+    jobTitle: 'Digital Marketing Specialist',
+    specialty: 'Growth Campaigns & Conversion Funnels',
+    bio: 'Aligns landing pages, campaign messaging, and conversion funnels to turn digital traffic into measurable business growth.',
+    skills: ['Digital Marketing', 'Conversion Funnels', 'Campaign Strategy'],
+    photoUrl: '/assets/aistudio/image_ca77ed95.png',
+    portfolioUrl: 'https://ahtasham-javed.vercel.app/',
+    isVisible: true,
+  },
+  {
+    id: 'member-m-bilal',
+    fullName: 'M. Bilal',
+    jobTitle: 'Digital Marketing Specialist',
+    specialty: 'Growth Campaigns & Conversion Funnels',
+    bio: 'Aligns landing pages, campaign messaging, and conversion funnels to turn digital traffic into measurable business growth.',
+    skills: ['Digital Marketing', 'Conversion Funnels', 'Campaign Strategy'],
+    photoUrl: '/assets/aistudio/image_19a7efca.png',
+    portfolioUrl: 'https://king-bilal-66uw.vercel.app/',
+    isVisible: true,
+  },
+];
+
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STORE_PATH = path.join(DATA_DIR, 'studio-store.json');
+const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
+
+declare global {
+  var __fsdActiveSessions: Map<string, number> | undefined;
+}
+
+const activeSessions = globalThis.__fsdActiveSessions ?? new Map<string, number>();
+globalThis.__fsdActiveSessions = activeSessions;
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function normalizeStoredAssetPath(value?: string): string | undefined {
+  if (!value) return value;
+  return value.startsWith('/src/assets/images/')
+    ? value.replace('/src/assets/images/', '/assets/images/')
+    : value;
+}
+
+function migrateStoreAssets(store: StudioStore): StudioStore {
+  return {
+    ...store,
+    storeVersion: CURRENT_STORE_VERSION,
+    projects: store.projects.map((p) => ({
+      ...p,
+      thumbnail: normalizeStoredAssetPath(p.thumbnail) || p.thumbnail,
+    })),
+    teamMembers: store.teamMembers.map((m) => ({
+      ...m,
+      photoUrl: normalizeStoredAssetPath(m.photoUrl),
+    })),
+  };
+}
+
+function createInitialStore(): StudioStore {
+  return {
+    storeVersion: CURRENT_STORE_VERSION,
+    projects: structuredClone(DEFAULT_PROJECTS),
+    teamMembers: structuredClone(DEFAULT_TEAM_MEMBERS),
+    inquiries: [],
+    adminPasscodeHash: null,
+  };
+}
+
+export function readStore(): StudioStore {
+  ensureDataDir();
+  if (!fs.existsSync(STORE_PATH)) {
+    const initial = createInitialStore();
+    fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+    return initial;
+  }
+  try {
+    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StudioStore>;
+    if ((parsed.storeVersion ?? 0) < CURRENT_STORE_VERSION) {
+      const upgraded = migrateStoreAssets({
+        storeVersion: CURRENT_STORE_VERSION,
+        projects: Array.isArray(parsed.projects) ? parsed.projects : structuredClone(DEFAULT_PROJECTS),
+        teamMembers: Array.isArray(parsed.teamMembers)
+          ? parsed.teamMembers
+          : structuredClone(DEFAULT_TEAM_MEMBERS),
+        inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+        adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
+      });
+      fs.writeFileSync(STORE_PATH, JSON.stringify(upgraded, null, 2), 'utf8');
+      return upgraded;
+    }
+    return {
+      storeVersion: CURRENT_STORE_VERSION,
+      projects: Array.isArray(parsed.projects) ? parsed.projects : structuredClone(DEFAULT_PROJECTS),
+      teamMembers: Array.isArray(parsed.teamMembers)
+        ? parsed.teamMembers
+        : structuredClone(DEFAULT_TEAM_MEMBERS),
+      inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
+    };
+  } catch {
+    const fallback = createInitialStore();
+    fs.writeFileSync(STORE_PATH, JSON.stringify(fallback, null, 2), 'utf8');
+    return fallback;
+  }
+}
+
+export function writeStore(store: StudioStore): void {
+  ensureDataDir();
+  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+}
+
+export function hashPasscode(passcode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPasscodeHash(passcode: string, storedHash: string): boolean {
+  const [salt, originalHex] = storedHash.split(':');
+  if (!salt || !originalHex) return false;
+  const candidateBuffer = crypto.scryptSync(passcode, salt, 64);
+  const originalBuffer = Buffer.from(originalHex, 'hex');
+  if (candidateBuffer.length !== originalBuffer.length) return false;
+  return crypto.timingSafeEqual(candidateBuffer, originalBuffer);
+}
+
+export function timingSafeCompareText(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function issueSessionToken(): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  activeSessions.set(token, Date.now() + SESSION_TTL_MS);
+  return token;
+}
+
+export function revokeSessionToken(token: string | null): void {
+  if (token) activeSessions.delete(token);
+}
+
+export function extractBearerToken(req: NextRequest | Request): string | null {
+  const header = req.headers.get('authorization');
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length).trim();
+  return token || null;
+}
+
+export function isTokenValid(token: string | null): boolean {
+  if (!token) return false;
+  const expiry = activeSessions.get(token);
+  if (!expiry) return false;
+  if (Date.now() > expiry) {
+    activeSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+export function isAdminRequest(req: NextRequest | Request): boolean {
+  return isTokenValid(extractBearerToken(req));
+}
+
+export function getVisibleTeam(members: StoredTeamMember[]): StoredTeamMember[] {
+  return members.filter((m) => m.isVisible !== false);
+}
+
+function sanitizeOptionalString(value: unknown, maxLength = 500): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLength);
+}
+
+function sanitizeHttpUrl(value: unknown, maxLength = 400): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, maxLength);
+  if (!trimmed) return undefined;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, 1_500_000);
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/')) return normalizeStoredAssetPath(trimmed);
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return sanitizeHttpUrl(trimmed, 600);
+}
+
+export function sanitizeTeamPayload(
+  body: Record<string, unknown>,
+  existingId?: string
+): { error?: string; member?: StoredTeamMember } {
+  const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 120) : '';
+  const jobTitle = typeof body.jobTitle === 'string' ? body.jobTitle.trim().slice(0, 120) : '';
+  const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 800) : '';
+
+  if (fullName.length < 2) return { error: 'Full name must be at least 2 characters.' };
+  if (jobTitle.length < 2) return { error: 'Job title must be at least 2 characters.' };
+  if (bio.length < 10) return { error: 'Bio must be at least 10 characters.' };
+
+  const skills = Array.isArray(body.skills)
+    ? body.skills
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 60))
+        .slice(0, 8)
+    : undefined;
+
+  const photoUrl = sanitizePhotoUrl(body.photoUrl);
+
+  const secondaryType =
+    body.secondaryType === 'portfolio' ? 'portfolio' : body.secondaryType === 'github' ? 'github' : undefined;
+
+  const slug = fullName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+
+  return {
+    member: {
+      id: existingId || `member-${slug || 'specialist'}-${crypto.randomBytes(3).toString('hex')}`,
+      fullName,
+      jobTitle,
+      specialty: sanitizeOptionalString(body.specialty, 200),
+      bio,
+      skills,
+      photoUrl,
+      linkedinUrl: sanitizeHttpUrl(body.linkedinUrl, 400),
+      githubUrl: sanitizeHttpUrl(body.githubUrl, 400),
+      portfolioUrl: sanitizeHttpUrl(body.portfolioUrl, 400),
+      secondaryUrl: sanitizeHttpUrl(body.secondaryUrl, 400),
+      secondaryType,
+      isFeatured: Boolean(body.isFeatured),
+      isVisible: body.isVisible === undefined ? true : Boolean(body.isVisible),
+    },
+  };
+}
+
+export function sanitizeProjectPayload(
+  body: Record<string, unknown>,
+  existingId?: string
+): { error?: string; project?: StoredProject } {
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+  const category = typeof body.category === 'string' ? body.category.trim().slice(0, 80) : '';
+  const thumbnail =
+    normalizeStoredAssetPath(typeof body.thumbnail === 'string' ? body.thumbnail.trim().slice(0, 1_500_000) : '') || '';
+  const description = typeof body.description === 'string' ? body.description.trim().slice(0, 600) : '';
+  const overview = typeof body.overview === 'string' ? body.overview.trim().slice(0, 1500) : description;
+
+  if (title.length < 2) return { error: 'Project title is required.' };
+  if (!category) return { error: 'Project category is required.' };
+  if (!thumbnail) return { error: 'Project thumbnail is required.' };
+  if (description.length < 10) return { error: 'Project description must be at least 10 characters.' };
+
+  const highlights = Array.isArray(body.highlights)
+    ? body.highlights.filter((h): h is string => typeof h === 'string' && h.trim().length > 0).slice(0, 8)
+    : [];
+  const techStack = Array.isArray(body.techStack)
+    ? body.techStack.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 10)
+    : [];
+
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+
+  return {
+    project: {
+      id: existingId || `${slug || 'project'}-${crypto.randomBytes(3).toString('hex')}`,
+      title,
+      category,
+      thumbnail,
+      description,
+      overview,
+      highlights,
+      techStack,
+      liveDemoUrl: sanitizeHttpUrl(body.liveDemoUrl, 500) || '',
+      previewHeadline: sanitizeOptionalString(body.previewHeadline, 200) || title,
+      previewSubheadline: sanitizeOptionalString(body.previewSubheadline, 300) || description,
+      isSample: Boolean(body.isSample),
+    },
+  };
+}
