@@ -255,6 +255,76 @@ export const AnimatedText: React.FC<AnimatedTextProps> = ({
   );
 };
 
+interface WordByWordTextProps {
+  text: string;
+  className?: string;
+  wordClassName?: string;
+  delay?: number;
+  stagger?: number;
+  duration?: number;
+  yOffset?: number;
+  trigger?: 'view' | 'mount';
+}
+
+export const WordByWordText: React.FC<WordByWordTextProps> = ({
+  text,
+  className = '',
+  wordClassName = '',
+  delay = 0.04,
+  stagger = 0.095,
+  duration = 0.44,
+  yOffset = 18,
+  trigger = 'mount',
+}) => {
+  const reduced = useReducedMotion();
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.12 });
+  const shouldShow = trigger === 'mount' || inView;
+
+  if (reduced) {
+    return <span className={className}>{text}</span>;
+  }
+
+  const tokens = text.split(/(\s+)/);
+  let wordIndex = 0;
+
+  return (
+    <span ref={ref} aria-label={text} className={`inline ${className}`}>
+      {tokens.map((token, idx) => {
+        if (!token) return null;
+        if (/^\s+$/.test(token)) {
+          return (
+            <span key={`sp-${idx}`} aria-hidden="true">
+              {token}
+            </span>
+          );
+        }
+        const currentWordIndex = wordIndex++;
+        return (
+          <motion.span
+            key={`word-${idx}-${token}`}
+            aria-hidden="true"
+            initial={{ opacity: 0, y: yOffset, filter: 'blur(4px)' }}
+            animate={
+              shouldShow
+                ? { opacity: 1, y: 0, filter: 'blur(0px)' }
+                : { opacity: 0, y: yOffset, filter: 'blur(4px)' }
+            }
+            transition={{
+              duration,
+              delay: delay + currentWordIndex * stagger,
+              ease: STUDIO_EASE,
+            }}
+            className={`inline-block will-change-transform ${wordClassName}`}
+          >
+            {token}
+          </motion.span>
+        );
+      })}
+    </span>
+  );
+};
+
 interface MagneticButtonProps {
   children: React.ReactNode;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;

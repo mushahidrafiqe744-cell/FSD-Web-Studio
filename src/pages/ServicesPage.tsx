@@ -10,6 +10,7 @@ import {
   StaggerItem,
   StudioImage,
   TiltCard,
+  WordByWordText,
 } from '../components/MotionPrimitives';
 import { ServiceIcon } from '../components/ServiceIcons';
 
@@ -32,15 +33,15 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
                 style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)' }}
               >
                 <span className="block">
-                  <AnimatedText
+                  <WordByWordText
                     text="Digital services built for small businesses,"
                     trigger="mount"
-                    delay={0.04}
-                    stagger={0.018}
+                    delay={0.05}
+                    stagger={0.085}
                   />
                 </span>
                 <span className="block">
-                  <AnimatedText text="startups, and global teams." trigger="mount" delay={0.34} stagger={0.018} />
+                  <WordByWordText text="startups, and global teams." trigger="mount" delay={0.56} stagger={0.085} />
                 </span>
               </h1>
               <p className="mt-5 text-base sm:text-lg text-[#101B16]/75 leading-relaxed max-w-2xl">

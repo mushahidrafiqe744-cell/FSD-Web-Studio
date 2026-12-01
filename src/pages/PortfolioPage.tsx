@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { STUDIO_IMAGES } from '../data/studioData';
 import type { PageId, ProjectItem } from '../types';
-import { AnimatedText, MagneticButton, ScrollReveal, StudioImage } from '../components/MotionPrimitives';
+import { AnimatedText, MagneticButton, ScrollReveal, StudioImage, WordByWordText } from '../components/MotionPrimitives';
 import { ShowcaseSection } from '../components/ShowcaseSection';
 
 interface PortfolioPageProps {
@@ -42,10 +42,10 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                 style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)' }}
               >
                 <span className="block">
-                  <AnimatedText text="Digital work crafted for clarity," trigger="mount" delay={0.04} stagger={0.018} />
+                  <WordByWordText text="Digital work crafted for clarity," trigger="mount" delay={0.05} stagger={0.09} />
                 </span>
                 <span className="block">
-                  <AnimatedText text="speed, and modern brands." trigger="mount" delay={0.32} stagger={0.018} />
+                  <WordByWordText text="speed, and modern brands." trigger="mount" delay={0.5} stagger={0.09} />
                 </span>
               </h1>
               <p className="mt-5 text-base sm:text-lg text-[#101B16]/75 leading-relaxed max-w-2xl">

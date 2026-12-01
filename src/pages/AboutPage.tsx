@@ -22,6 +22,7 @@ import {
   STUDIO_EASE,
   StudioImage,
   useSupportsHover,
+  WordByWordText,
 } from '../components/MotionPrimitives';
 import { WhyChooseIcon } from '../components/ServiceIcons';
 
@@ -53,7 +54,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
                 className="font-display font-extrabold text-[#101B16] tracking-tight leading-[1.08] text-balance"
                 style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)' }}
               >
-                <AnimatedText text={ABOUT_CONTENT.title} trigger="mount" delay={0.05} stagger={0.02} />
+                <WordByWordText text={ABOUT_CONTENT.title} trigger="mount" delay={0.05} stagger={0.095} />
               </h1>
               <p className="mt-5 text-base sm:text-lg text-[#101B16]/75 leading-relaxed">
                 <AnimatedText text={ABOUT_CONTENT.whoWeAre} trigger="mount" delay={0.22} />

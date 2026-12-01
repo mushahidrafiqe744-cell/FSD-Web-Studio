@@ -23,6 +23,7 @@ import {
   STUDIO_EASE,
   StudioImage,
   TiltCard,
+  WordByWordText,
   useSupportsHover,
 } from '../components/MotionPrimitives';
 import { ServiceIcon, WhyChooseIcon } from '../components/ServiceIcons';
@@ -140,10 +141,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                 style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.75rem)' }}
               >
                 <span className="block">
-                  <AnimatedText text="We build digital experiences" trigger="mount" delay={0.08} stagger={0.02} />
+                  <WordByWordText text="We build digital experiences" trigger="mount" delay={0.05} stagger={0.095} />
                 </span>
                 <span className="block">
-                  <AnimatedText text="that grow your business." trigger="mount" delay={0.32} stagger={0.02} />
+                  <WordByWordText text="that grow your business." trigger="mount" delay={0.43} stagger={0.095} />
                 </span>
               </h1>
 

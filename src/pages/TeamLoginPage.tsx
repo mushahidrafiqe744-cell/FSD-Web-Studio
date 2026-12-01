@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { buildWhatsAppUrl, STUDIO_INFO, TEAM_SPOTLIGHT_MEMBERS } from '../data/studioData';
 import type { AdminStatus, InquiryRecord, PageId, TeamMember } from '../types';
-import { STUDIO_EASE, StudioImage } from '../components/MotionPrimitives';
+import { STUDIO_EASE, StudioImage, WordByWordText } from '../components/MotionPrimitives';
 import { TeamRosterManager } from '../components/TeamRosterManager';
 
 const STUDIO_ADMIN_PORTRAIT = '/src/assets/images/team_portrait_mushahid_custom.png';
@@ -81,7 +81,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [showForgotHint, setShowForgotHint] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [activeTab, setActiveTab] = useState<'roster' | 'orders'>('roster');
@@ -111,7 +110,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    setShowForgotHint(false);
 
     if (!adminApiAvailable) {
       setAuthError('Team Portal backend API is unavailable in static preview mode.');
@@ -159,7 +157,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
   const handleSelectStudioAdmin = () => {
     setAuthError('');
-    setShowForgotHint(false);
     setLoginMode('admin');
     setAccountEmail(STUDIO_INFO.email);
     passcodeInputRef.current?.focus();
@@ -167,7 +164,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
   const handleSelectTeamMemberMode = () => {
     setAuthError('');
-    setShowForgotHint(false);
     setLoginMode('team');
     if (accountEmail.trim().toLowerCase() === STUDIO_INFO.email.toLowerCase()) {
       setAccountEmail('');
@@ -186,7 +182,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   FSD Web Studio · Team Workspace
                 </p>
                 <h1 className="font-display font-extrabold text-2xl sm:text-3xl lg:text-4xl tracking-tight mt-1 text-balance">
-                  Welcome back, {displayName}
+                  <WordByWordText text={`Welcome back, ${displayName}`} trigger="mount" delay={0.05} stagger={0.095} />
                 </h1>
                 <p className="mt-2 text-sm text-white/75 flex flex-wrap items-center gap-2 tabular-nums">
                   <span>{activeIdentityLabel}</span>
@@ -409,7 +405,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   transition={{ duration: 0.3, ease: STUDIO_EASE }}
                   className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end w-full"
                 >
-                  <div className="md:col-span-6 flex flex-col justify-between pb-10 lg:pb-16 space-y-6">
+                  <div className="md:col-span-7 flex flex-col justify-between pb-10 lg:pb-16 space-y-6">
                     <div>
                       <div className="inline-flex items-center gap-2 text-xs font-bold text-[#5B21B6]">
                         <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -417,11 +413,15 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                       </div>
 
                       <h1
-                        className="mt-3 font-display font-extrabold tracking-tight leading-[1.04] text-balance"
-                        style={{ fontSize: 'clamp(2.15rem, 3.8vw, 3.25rem)' }}
+                        className="mt-3 font-display font-bold tracking-tight leading-[1.12]"
+                        style={{ fontSize: 'clamp(1.65rem, 2.75vw, 2.6rem)' }}
                       >
-                        <span className="block text-[#111827]">{STUDIO_INFO.brandName}</span>
-                        <span className="block text-[#5B21B6] mt-0.5">Team Login</span>
+                        <span className="block text-[#111827] whitespace-nowrap">
+                          <WordByWordText text={STUDIO_INFO.brandName} trigger="mount" delay={0.05} stagger={0.11} />
+                        </span>
+                        <span className="block text-[#5B21B6] whitespace-nowrap mt-0.5">
+                          <WordByWordText text="Studio Admin" trigger="mount" delay={0.38} stagger={0.11} />
+                        </span>
                       </h1>
 
                       <p className="mt-4 text-sm text-[#374151] leading-relaxed max-w-sm">
@@ -447,12 +447,12 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="md:col-span-6 flex items-end justify-center select-none">
+                  <div className="md:col-span-5 flex items-end justify-center select-none">
                     <StudioImage
                       src={STUDIO_ADMIN_PORTRAIT}
                       alt="FSD Web Studio Admin portrait in black three-piece suit and sunglasses"
                       fallbackTitle="Studio Admin"
-                      className="w-full max-w-[300px] sm:max-w-[350px] lg:max-w-[390px] max-h-[430px] sm:max-h-[480px] lg:max-h-[530px] h-auto object-contain object-bottom drop-shadow-[0_20px_38px_rgba(46,16,101,0.2)]"
+                      className="w-full max-w-[290px] sm:max-w-[330px] lg:max-w-[360px] max-h-[430px] sm:max-h-[480px] lg:max-h-[530px] h-auto object-contain object-bottom drop-shadow-[0_20px_38px_rgba(46,16,101,0.2)]"
                     />
                   </div>
                 </motion.div>
@@ -489,8 +489,12 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                       className="mt-3 font-display font-extrabold tracking-tight leading-[1.04] text-balance"
                       style={{ fontSize: 'clamp(2.25rem, 4.1vw, 3.45rem)' }}
                     >
-                      <span className="block text-[#111827]">{STUDIO_INFO.brandName}</span>
-                      <span className="block text-[#5B21B6] mt-0.5">Team Login</span>
+                      <span className="block text-[#111827] sm:whitespace-nowrap">
+                        <WordByWordText text={STUDIO_INFO.brandName} trigger="mount" delay={0.05} stagger={0.11} />
+                      </span>
+                      <span className="block text-[#5B21B6] sm:whitespace-nowrap mt-0.5">
+                        <WordByWordText text="Team Login" trigger="mount" delay={0.38} stagger={0.11} />
+                      </span>
                     </h1>
 
                     <p className="mt-4 text-sm sm:text-base text-[#374151] leading-relaxed max-w-md">
@@ -686,7 +690,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-3 text-xs pt-0.5">
+                <div className="flex items-center justify-start gap-3 text-xs pt-0.5">
                   <label className="inline-flex items-center gap-2 text-[#4B5563] cursor-pointer select-none">
                     <span className="relative inline-flex items-center justify-center">
                       <input
@@ -701,22 +705,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                     </span>
                     <span>Remember me</span>
                   </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotHint((prev) => !prev)}
-                    className="font-semibold text-[#5B21B6] hover:underline cursor-pointer"
-                  >
-                    Forgot password?
-                  </button>
                 </div>
-
-                {showForgotHint && (
-                  <div className="p-3 rounded-xl bg-[#F5F3FF] border border-[#5B21B6]/20 text-xs text-[#4C1D95] leading-relaxed">
-                    Team passwords are managed via <code>TEAM_ADMIN_PASSCODE</code> in Settings → Secrets or the studio
-                    contact desk.
-                  </div>
-                )}
 
                 {authError && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">

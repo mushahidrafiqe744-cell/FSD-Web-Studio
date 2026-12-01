@@ -27,6 +27,7 @@ import {
   STUDIO_EASE,
   StudioImage,
   useSupportsHover,
+  WordByWordText,
 } from '../components/MotionPrimitives';
 
 const SERVICE_TITLES = SERVICES.map((s) => s.title);
@@ -445,7 +446,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ preselectedService = '
                   className="font-display font-extrabold text-[#101B16] tracking-tight leading-[1.08] text-balance"
                   style={{ fontSize: 'clamp(2.2rem, 4vw, 3.25rem)' }}
                 >
-                  <AnimatedText text={currentBrief.headline} trigger="mount" delay={0.04} stagger={0.018} />
+                  <WordByWordText key={currentBrief.headline} text={currentBrief.headline} trigger="mount" delay={0.04} stagger={0.085} />
                 </h1>
                 <p className="mt-4 text-base sm:text-lg text-[#101B16]/75 leading-relaxed">
                   <AnimatedText text={currentBrief.subheadline} trigger="mount" delay={0.18} />
