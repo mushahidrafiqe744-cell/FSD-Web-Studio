@@ -135,19 +135,46 @@ export interface AdminStatus {
   biometricEnrolled?: boolean;
 }
 
+export type TeamApplicationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface TeamApplicationSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  jobTitle: string;
+  specialty?: string;
+  skills: string[];
+  bio: string;
+  portfolioUrl: string;
+  photoUrl: string;
+  cvFileName: string;
+  cvMimeType: string;
+  cvSizeBytes: number;
+  status: TeamApplicationStatus;
+  adminNote?: string;
+  createdAt: string;
+  reviewedAt?: string;
+  approvedMemberId?: string;
+  hasAccountPassword: boolean;
+}
+
 export interface TeamSignupPayload {
   fullName: string;
   email: string;
+  phone: string;
   jobTitle: string;
   specialty?: string;
   skills?: string[];
   bio: string;
-  portfolioUrl?: string;
+  portfolioUrl: string;
   githubUrl?: string;
   linkedinUrl?: string;
-  photoUrl?: string;
+  photoUrl: string;
+  cvFileName: string;
+  cvMimeType: string;
+  cvDataUrl: string;
   password: string;
-  enableFingerprint?: boolean;
 }
 
 export interface MemberProfileUpdatePayload {

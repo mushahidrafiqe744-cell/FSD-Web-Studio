@@ -19,9 +19,11 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  Phone,
   ShieldCheck,
   Upload,
   User,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -31,12 +33,14 @@ import type {
   InquiryRecord,
   MemberProfileUpdatePayload,
   PageId,
+  TeamApplicationSummary,
   TeamMember,
   TeamSignupPayload,
 } from '../types';
 import { STUDIO_EASE, StudioImage, WordByWordText } from '../components/MotionPrimitives';
 import { FingerprintScanner } from '../components/FingerprintScanner';
 import { MemberPortalWorkspace } from '../components/MemberPortalWorkspace';
+import { TeamApplicationsPanel } from '../components/TeamApplicationsPanel';
 import { TeamRosterManager } from '../components/TeamRosterManager';
 
 const ROLE_SUGGESTIONS = [
@@ -106,6 +110,9 @@ interface TeamLoginPageProps {
   isLoadingAdminMembers: boolean;
   adminInquiries: InquiryRecord[];
   isLoadingInquiries: boolean;
+  adminApplications: TeamApplicationSummary[];
+  isLoadingApplications: boolean;
+  pendingApplicationsCount: number;
   adminToken: string | null;
   adminStatus: AdminStatus;
   adminApiAvailable: boolean;
@@ -114,7 +121,7 @@ interface TeamLoginPageProps {
   onLoginAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   onSignupTeamMember: (
     payload: TeamSignupPayload
-  ) => Promise<{ ok: boolean; token?: string; member?: TeamMember; biometricEnrolled?: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; pendingApproval?: boolean; message?: string; error?: string }>;
   onLoginTeamMember: (
     email: string,
     password: string
@@ -132,6 +139,10 @@ interface TeamLoginPageProps {
   onToggleVisibility: (id: string, isVisible: boolean) => Promise<{ ok: boolean; error?: string }>;
   onReorderMembers: (orderedIds: string[]) => Promise<{ ok: boolean; error?: string }>;
   onResetDefault: () => Promise<{ ok: boolean; error?: string }>;
+  onApproveApplication: (id: string, adminNote?: string) => Promise<{ ok: boolean; error?: string }>;
+  onRejectApplication: (id: string, adminNote?: string) => Promise<{ ok: boolean; error?: string }>;
+  onDeleteApplication: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  onDownloadApplicationCv: (id: string, fallbackFileName: string) => Promise<{ ok: boolean; error?: string }>;
   onNavigate: (page: PageId, preselectedService?: string) => void;
 }
 
@@ -142,6 +153,9 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   isLoadingAdminMembers,
   adminInquiries,
   isLoadingInquiries,
+  adminApplications,
+  isLoadingApplications,
+  pendingApplicationsCount,
   adminToken,
   adminStatus,
   adminApiAvailable,
@@ -161,6 +175,10 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   onToggleVisibility,
   onReorderMembers,
   onResetDefault,
+  onApproveApplication,
+  onRejectApplication,
+  onDeleteApplication,
+  onDownloadApplicationCv,
   onNavigate,
 }) => {
   const [loginMode, setLoginMode] = useState<'team' | 'admin'>('team');
@@ -174,22 +192,28 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [activeTab, setActiveTab] = useState<'roster' | 'orders'>('roster');
+  const [activeTab, setActiveTab] = useState<'roster' | 'applications' | 'orders'>('roster');
 
   const [signupName, setSignupName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
   const [signupRole, setSignupRole] = useState('');
   const [signupSkills, setSignupSkills] = useState('');
   const [signupBio, setSignupBio] = useState('');
   const [signupPortfolioUrl, setSignupPortfolioUrl] = useState('');
   const [signupPhotoUrl, setSignupPhotoUrl] = useState('');
+  const [signupCvFileName, setSignupCvFileName] = useState('');
+  const [signupCvMimeType, setSignupCvMimeType] = useState('');
+  const [signupCvSizeBytes, setSignupCvSizeBytes] = useState(0);
+  const [signupCvDataUrl, setSignupCvDataUrl] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
-  const [signupFingerprint, setSignupFingerprint] = useState(true);
+  const [applicationSubmittedMsg, setApplicationSubmittedMsg] = useState('');
 
   const passcodeInputRef = useRef<HTMLInputElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const signupPhotoInputRef = useRef<HTMLInputElement>(null);
+  const signupCvInputRef = useRef<HTMLInputElement>(null);
 
   const isAuthenticated = Boolean(adminToken && adminStatus.authenticated);
   const isMemberSession = isAuthenticated && adminStatus.role === 'member';
@@ -199,6 +223,16 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   useEffect(() => {
     onRefreshAdminStatus();
   }, [onRefreshAdminStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const openApply = window.sessionStorage.getItem('fsd_open_apply');
+    if (openApply === '1') {
+      window.sessionStorage.removeItem('fsd_open_apply');
+      setLoginMode('team');
+      setTeamAuthMode('signup');
+    }
+  }, []);
 
   const selectableMembers = publicMembers.filter((m) => m.id !== 'member-all-team-seo');
   const matchedMember = selectableMembers.find(
@@ -215,11 +249,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-
-    if (!adminApiAvailable) {
-      setAuthError('Team Portal backend API is unavailable in static preview mode.');
-      return;
-    }
 
     if (!isStudioAdminMode) {
       if (!accountEmail.trim() || !accountEmail.includes('@')) {
@@ -293,6 +322,14 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setAuthError('');
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+      setAuthError('Profile photo must be a JPG, PNG, or WEBP image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAuthError('Profile photo must be smaller than 5 MB.');
+      return;
+    }
     try {
       const resized = await resizeSignupPhoto(file);
       setSignupPhotoUrl(resized);
@@ -301,14 +338,51 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     }
   };
 
+  const handleSignupCvChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAuthError('');
+    const allowedExt = /\.(pdf|doc|docx)$/i.test(file.name);
+    const allowedMime = [
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ].includes(file.type);
+    if (!allowedExt && !allowedMime) {
+      setAuthError('CV must be a PDF, DOC, or DOCX file.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setAuthError('CV file must be smaller than 4 MB.');
+      return;
+    }
+    const inferredMime =
+      file.type ||
+      (file.name.toLowerCase().endsWith('.docx')
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : file.name.toLowerCase().endsWith('.doc')
+          ? 'application/msword'
+          : 'application/pdf');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        setAuthError('Could not read CV file. Please try again.');
+        return;
+      }
+      setSignupCvFileName(file.name);
+      setSignupCvMimeType(inferredMime);
+      setSignupCvSizeBytes(file.size);
+      setSignupCvDataUrl(dataUrl);
+    };
+    reader.onerror = () => setAuthError('Failed to read CV file.');
+    reader.readAsDataURL(file);
+  };
+
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-
-    if (!adminApiAvailable) {
-      setAuthError('Team Portal backend API is unavailable in static preview mode.');
-      return;
-    }
+    setApplicationSubmittedMsg('');
 
     if (signupName.trim().length < 2) {
       setAuthError('Full name must be at least 2 characters.');
@@ -318,12 +392,30 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
       setAuthError('Please enter a valid email address.');
       return;
     }
+    const phoneDigits = signupPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      setAuthError('Please enter a valid phone number (7–15 digits).');
+      return;
+    }
     if (signupRole.trim().length < 2) {
-      setAuthError('Please enter your role or job title (e.g. Frontend Developer).');
+      setAuthError('Please enter the work or role you are applying for.');
+      return;
+    }
+    const trimmedPortfolio = signupPortfolioUrl.trim();
+    if (!/^https?:\/\/.+/i.test(trimmedPortfolio)) {
+      setAuthError('Please enter your portfolio link starting with https:// or http://.');
       return;
     }
     if (signupBio.trim().length < 10) {
       setAuthError('Please write a short bio (at least 10 characters).');
+      return;
+    }
+    if (!signupPhotoUrl) {
+      setAuthError('Please upload your profile photo (JPG, PNG, or WEBP).');
+      return;
+    }
+    if (!signupCvDataUrl || !signupCvFileName) {
+      setAuthError('Please upload your CV (PDF, DOC, or DOCX).');
       return;
     }
     if (signupPassword.length < 8) {
@@ -345,23 +437,44 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     const res = await onSignupTeamMember({
       fullName: signupName.trim(),
       email: signupEmail.trim(),
+      phone: signupPhone.trim(),
       jobTitle: signupRole.trim(),
       skills,
       bio: signupBio.trim(),
-      portfolioUrl: signupPortfolioUrl.trim() || undefined,
-      photoUrl: signupPhotoUrl.trim() || undefined,
+      portfolioUrl: trimmedPortfolio,
+      photoUrl: signupPhotoUrl,
+      cvFileName: signupCvFileName,
+      cvMimeType: signupCvMimeType,
+      cvDataUrl: signupCvDataUrl,
       password: signupPassword,
-      enableFingerprint: signupFingerprint,
     });
     setAuthBusy(false);
 
     if (!res.ok) {
-      setAuthError(res.error || 'Could not complete sign up.');
+      setAuthError(res.error || 'Could not submit your application.');
       return;
     }
 
+    setApplicationSubmittedMsg(
+      res.message ||
+        'Application submitted! Studio Admin will review your CV, photo, and details and approve you before your profile is added to the team.'
+    );
+    setSignupName('');
+    setSignupEmail('');
+    setSignupPhone('');
+    setSignupRole('');
+    setSignupSkills('');
+    setSignupBio('');
+    setSignupPortfolioUrl('');
+    setSignupPhotoUrl('');
+    setSignupCvFileName('');
+    setSignupCvMimeType('');
+    setSignupCvSizeBytes(0);
+    setSignupCvDataUrl('');
     setSignupPassword('');
     setSignupConfirmPassword('');
+    if (signupPhotoInputRef.current) signupPhotoInputRef.current.value = '';
+    if (signupCvInputRef.current) signupCvInputRef.current.value = '';
   };
 
   const handleSelectStudioAdmin = () => {
@@ -382,10 +495,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
   const handleBeforeFingerprintScan = (): boolean => {
     setAuthError('');
-    if (!adminApiAvailable) {
-      setAuthError('Team Portal backend API is unavailable in static preview mode.');
-      return false;
-    }
 
     if (adminStatus.biometricEnrolled) {
       return true;
@@ -433,7 +542,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
   const handleFingerprintComplete = async () => {
     setAuthError('');
-    if (!adminApiAvailable) return;
 
     setAuthBusy(true);
     try {
@@ -531,6 +639,8 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   <span aria-hidden="true">·</span>
                   <span>{hiddenCount} Hidden</span>
                   <span aria-hidden="true">·</span>
+                  <span>{pendingApplicationsCount} Pending Applications</span>
+                  <span aria-hidden="true">·</span>
                   <span>{adminInquiries.length} Orders</span>
                 </p>
               </div>
@@ -585,7 +695,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
               </div>
             </div>
 
-            <div className="mt-8 flex items-center gap-1 p-1 bg-white/8 rounded-xl w-fit border border-white/10">
+            <div className="mt-8 flex flex-wrap items-center gap-1 p-1 bg-white/8 rounded-xl w-fit border border-white/10">
               <button
                 type="button"
                 onClick={() => setActiveTab('roster')}
@@ -595,6 +705,27 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
               >
                 <Users className="w-4 h-4" aria-hidden="true" />
                 <span>Team Roster ({adminMembers.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('applications')}
+                className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'applications' ? 'bg-[#B9F6CA] text-[#101B16]' : 'text-white/80 hover:text-white'
+                }`}
+              >
+                <UserCheck className="w-4 h-4" aria-hidden="true" />
+                <span>Applications ({adminApplications.length})</span>
+                {pendingApplicationsCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                      activeTab === 'applications'
+                        ? 'bg-[#101B16] text-[#B9F6CA]'
+                        : 'bg-amber-400 text-[#101B16]'
+                    }`}
+                  >
+                    {pendingApplicationsCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -623,6 +754,15 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
               onResetDefault={onResetDefault}
               showSearchAndFilters
               initialSuccessMessage="Team workspace unlocked."
+            />
+          ) : activeTab === 'applications' ? (
+            <TeamApplicationsPanel
+              applications={adminApplications}
+              isLoading={isLoadingApplications}
+              onApprove={onApproveApplication}
+              onReject={onRejectApplication}
+              onDelete={onDeleteApplication}
+              onDownloadCv={onDownloadApplicationCv}
             />
           ) : (
             <div className="space-y-4">
@@ -1016,7 +1156,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                     }`}
                   >
                     <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>New Member Sign Up</span>
+                    <span>Apply to Join</span>
                   </button>
                 </div>
               )}
@@ -1065,287 +1205,384 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
               )}
 
               {!adminApiAvailable && (
-                <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>
-                    Backend server required for Team Login. Start the backend server to authenticate.
-                  </span>
+                <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Connecting to Team Login backend. Wait a moment or click Retry.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRefreshAdminStatus()}
+                    className="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-800 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    Retry
+                  </button>
                 </div>
               )}
 
               {!isStudioAdminMode && teamAuthMode === 'signup' ? (
-                <form onSubmit={handleSignupSubmit} className="mt-4 space-y-2.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="team-signup-name" className="sr-only">
-                        Full Name
-                      </label>
-                      <div className="relative flex items-center">
-                        <User
-                          className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="team-signup-name"
-                          type="text"
-                          required
-                          value={signupName}
-                          onChange={(e) => {
-                            setSignupName(e.target.value);
-                            if (authError) setAuthError('');
-                          }}
-                          placeholder="Full Name *"
-                          className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                        />
-                      </div>
+                applicationSubmittedMsg ? (
+                  <div className="mt-5 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
+                      <UserCheck className="w-6 h-6" aria-hidden="true" />
                     </div>
-
-                    <div>
-                      <label htmlFor="team-signup-role" className="sr-only">
-                        Job Title / Role
-                      </label>
-                      <div className="relative flex items-center">
-                        <Briefcase
-                          className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="team-signup-role"
-                          list="fsd-team-roles"
-                          type="text"
-                          required
-                          value={signupRole}
-                          onChange={(e) => {
-                            setSignupRole(e.target.value);
-                            if (authError) setAuthError('');
-                          }}
-                          placeholder="Role (e.g. Developer) *"
-                          className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="team-signup-email" className="sr-only">
-                      Email Address
-                    </label>
-                    <div className="relative flex items-center">
-                      <Mail
-                        className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="team-signup-email"
-                        type="email"
-                        required
-                        value={signupEmail}
-                        onChange={(e) => {
-                          setSignupEmail(e.target.value);
-                          if (authError) setAuthError('');
-                        }}
-                        autoComplete="email"
-                        placeholder="Email address *"
-                        className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="team-signup-skills" className="sr-only">
-                        Skills
-                      </label>
-                      <input
-                        id="team-signup-skills"
-                        type="text"
-                        value={signupSkills}
-                        onChange={(e) => setSignupSkills(e.target.value)}
-                        placeholder="Skills (React, UI/UX...)"
-                        className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="team-signup-portfolio" className="sr-only">
-                        Portfolio URL
-                      </label>
-                      <div className="relative flex items-center">
-                        <Globe
-                          className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="team-signup-portfolio"
-                          type="url"
-                          value={signupPortfolioUrl}
-                          onChange={(e) => setSignupPortfolioUrl(e.target.value)}
-                          placeholder="Portfolio URL (optional)"
-                          className="w-full h-10 pl-8 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="team-signup-bio" className="sr-only">
-                      Short Bio
-                    </label>
-                    <textarea
-                      id="team-signup-bio"
-                      rows={2}
-                      required
-                      value={signupBio}
-                      onChange={(e) => {
-                        setSignupBio(e.target.value);
-                        if (authError) setAuthError('');
-                      }}
-                      placeholder="Short bio (10+ characters about your expertise) *"
-                      className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all resize-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="team-signup-password" className="sr-only">
-                        Create Password
-                      </label>
-                      <div className="relative flex items-center">
-                        <Lock
-                          className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="team-signup-password"
-                          type={showPasscode ? 'text' : 'password'}
-                          required
-                          value={signupPassword}
-                          onChange={(e) => {
-                            setSignupPassword(e.target.value);
-                            if (authError) setAuthError('');
-                          }}
-                          autoComplete="new-password"
-                          placeholder="Password (8+ chars) *"
-                          className="w-full h-10 pl-9 pr-9 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPasscode((prev) => !prev)}
-                          aria-label={showPasscode ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 p-1 text-[#6B7280] hover:text-[#111827] cursor-pointer"
-                        >
-                          {showPasscode ? (
-                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="team-signup-confirm" className="sr-only">
-                        Confirm Password
-                      </label>
-                      <div className="relative flex items-center">
-                        <ShieldCheck
-                          className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="team-signup-confirm"
-                          type={showPasscode ? 'text' : 'password'}
-                          required
-                          value={signupConfirmPassword}
-                          onChange={(e) => {
-                            setSignupConfirmPassword(e.target.value);
-                            if (authError) setAuthError('');
-                          }}
-                          autoComplete="new-password"
-                          placeholder="Confirm password *"
-                          className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
-                    <div className="flex items-center gap-2">
-                      <input
-                        ref={signupPhotoInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleSignupPhotoChange}
-                        className="hidden"
-                      />
+                    <h3 className="font-display font-bold text-base text-[#101B16]">
+                      Application Sent for Admin Approval
+                    </h3>
+                    <p className="text-xs text-[#101B16]/75 leading-relaxed">
+                      {applicationSubmittedMsg}
+                    </p>
+                    <p className="text-[11px] font-medium text-emerald-800">
+                      Once Studio Admin approves you, sign in with your email and password.
+                    </p>
+                    <div className="pt-1 flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
-                        onClick={() => signupPhotoInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F5F3FF] hover:bg-[#EDE9FE] border border-[#5B21B6]/20 text-[#5B21B6] font-semibold transition-colors cursor-pointer"
+                        onClick={() => {
+                          setApplicationSubmittedMsg('');
+                          setTeamAuthMode('signin');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-[#101B16] text-[#B9F6CA] text-xs font-bold cursor-pointer"
                       >
-                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{signupPhotoUrl ? 'Photo Added' : 'Upload Photo'}</span>
+                        Go to Sign In
                       </button>
-                      {signupPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setApplicationSubmittedMsg('')}
+                        className="px-4 py-2 rounded-xl bg-white border border-emerald-200 text-[#101B16] text-xs font-semibold cursor-pointer"
+                      >
+                        Submit Another
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSignupSubmit} className="mt-4 space-y-2.5">
+                    <div className="p-2.5 rounded-xl bg-[#F5F3FF] border border-[#5B21B6]/15 text-[11px] text-[#4C1D95] font-medium">
+                      Submit your CV, photo, phone, role, and portfolio link. Your profile will appear on the website only after Studio Admin approves it.
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="team-signup-name" className="sr-only">
+                          Full Name
+                        </label>
+                        <div className="relative flex items-center">
+                          <User
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-name"
+                            type="text"
+                            required
+                            value={signupName}
+                            onChange={(e) => {
+                              setSignupName(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            placeholder="Full Name *"
+                            className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="team-signup-role" className="sr-only">
+                          Applying For / Role
+                        </label>
+                        <div className="relative flex items-center">
+                          <Briefcase
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-role"
+                            list="fsd-team-roles"
+                            type="text"
+                            required
+                            value={signupRole}
+                            onChange={(e) => {
+                              setSignupRole(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            placeholder="Applying For (e.g. Developer) *"
+                            className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="team-signup-email" className="sr-only">
+                          Email Address
+                        </label>
+                        <div className="relative flex items-center">
+                          <Mail
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-email"
+                            type="email"
+                            required
+                            value={signupEmail}
+                            onChange={(e) => {
+                              setSignupEmail(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            autoComplete="email"
+                            placeholder="Email address *"
+                            className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="team-signup-phone" className="sr-only">
+                          Phone Number
+                        </label>
+                        <div className="relative flex items-center">
+                          <Phone
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-phone"
+                            type="tel"
+                            required
+                            value={signupPhone}
+                            onChange={(e) => {
+                              setSignupPhone(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            autoComplete="tel"
+                            placeholder="Phone / WhatsApp *"
+                            className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="team-signup-portfolio" className="sr-only">
+                          Portfolio Link
+                        </label>
+                        <div className="relative flex items-center">
+                          <Globe
+                            className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-portfolio"
+                            type="url"
+                            required
+                            value={signupPortfolioUrl}
+                            onChange={(e) => {
+                              setSignupPortfolioUrl(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            placeholder="Portfolio URL (https://...) *"
+                            className="w-full h-10 pl-8 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="team-signup-skills" className="sr-only">
+                          Skills
+                        </label>
+                        <input
+                          id="team-signup-skills"
+                          type="text"
+                          value={signupSkills}
+                          onChange={(e) => setSignupSkills(e.target.value)}
+                          placeholder="Skills (React, Figma...)"
+                          className="w-full h-10 px-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="team-signup-bio" className="sr-only">
+                        Short Bio & Experience
+                      </label>
+                      <textarea
+                        id="team-signup-bio"
+                        rows={2}
+                        required
+                        value={signupBio}
+                        onChange={(e) => {
+                          setSignupBio(e.target.value);
+                          if (authError) setAuthError('');
+                        }}
+                        placeholder="Short bio about your skills & experience (10+ chars) *"
+                        className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all resize-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <input
+                          ref={signupPhotoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleSignupPhotoChange}
+                          className="hidden"
+                        />
                         <button
                           type="button"
-                          onClick={() => setSignupPhotoUrl('')}
-                          className="text-[11px] font-medium text-[#6B7280] hover:text-red-600 cursor-pointer"
+                          onClick={() => signupPhotoInputRef.current?.click()}
+                          className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                            signupPhotoUrl
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                              : 'bg-[#F5F3FF] hover:bg-[#EDE9FE] border-[#5B21B6]/20 text-[#5B21B6]'
+                          }`}
                         >
-                          Clear
+                          {signupPhotoUrl ? (
+                            <img
+                              src={signupPhotoUrl}
+                              alt="Preview"
+                              className="w-7 h-7 rounded-lg object-cover shrink-0 border border-emerald-300"
+                            />
+                          ) : (
+                            <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="truncate flex-1 text-left">
+                            {signupPhotoUrl ? 'Photo Uploaded *' : 'Upload Photo *'}
+                          </span>
                         </button>
-                      )}
-                    </div>
+                      </div>
 
-                    <label className="inline-flex items-center gap-2 text-[#4B5563] cursor-pointer select-none">
-                      <span className="relative inline-flex items-center justify-center">
+                      <div>
                         <input
-                          type="checkbox"
-                          checked={signupFingerprint}
-                          onChange={(e) => setSignupFingerprint(e.target.checked)}
-                          className="peer sr-only"
+                          ref={signupCvInputRef}
+                          type="file"
+                          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                          onChange={handleSignupCvChange}
+                          className="hidden"
                         />
-                        <span className="w-4 h-4 rounded border border-[#D1D5DB] peer-checked:bg-[#5B21B6] peer-checked:border-[#5B21B6] flex items-center justify-center transition-colors">
-                          {signupFingerprint && <Check className="w-3 h-3 text-white" aria-hidden="true" />}
-                        </span>
-                      </span>
-                      <span>Save Fingerprint</span>
-                    </label>
-                  </div>
-
-                  {authError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{authError}</span>
+                        <button
+                          type="button"
+                          onClick={() => signupCvInputRef.current?.click()}
+                          className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                            signupCvDataUrl
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                              : 'bg-[#F5F3FF] hover:bg-[#EDE9FE] border-[#5B21B6]/20 text-[#5B21B6]'
+                          }`}
+                        >
+                          <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span className="truncate flex-1 text-left">
+                            {signupCvFileName
+                              ? `${signupCvFileName} (${(signupCvSizeBytes / 1024).toFixed(0)} KB)`
+                              : 'Upload CV (PDF/DOC) *'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  )}
 
-                  <button
-                    type="submit"
-                    disabled={authBusy || !adminApiAvailable}
-                    className="w-full h-11 rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] hover:from-[#4C1D95] hover:to-[#6D28D9] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_28px_rgba(91,33,182,0.28)] transition-all cursor-pointer"
-                  >
-                    {authBusy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <UserPlus className="w-4 h-4" aria-hidden="true" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="team-signup-password" className="sr-only">
+                          Create Password
+                        </label>
+                        <div className="relative flex items-center">
+                          <Lock
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-password"
+                            type={showPasscode ? 'text' : 'password'}
+                            required
+                            value={signupPassword}
+                            onChange={(e) => {
+                              setSignupPassword(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            autoComplete="new-password"
+                            placeholder="Password (8+ chars) *"
+                            className="w-full h-10 pl-9 pr-9 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPasscode((prev) => !prev)}
+                            aria-label={showPasscode ? 'Hide password' : 'Show password'}
+                            className="absolute right-2.5 p-1 text-[#6B7280] hover:text-[#111827] cursor-pointer"
+                          >
+                            {showPasscode ? (
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="team-signup-confirm" className="sr-only">
+                          Confirm Password
+                        </label>
+                        <div className="relative flex items-center">
+                          <ShieldCheck
+                            className="w-4 h-4 text-[#6B7280] absolute left-3 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="team-signup-confirm"
+                            type={showPasscode ? 'text' : 'password'}
+                            required
+                            value={signupConfirmPassword}
+                            onChange={(e) => {
+                              setSignupConfirmPassword(e.target.value);
+                              if (authError) setAuthError('');
+                            }}
+                            autoComplete="new-password"
+                            placeholder="Confirm password *"
+                            className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {authError && (
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{authError}</span>
+                      </div>
                     )}
-                    <span>{authBusy ? 'Creating Account...' : 'Create Account & Join Team'}</span>
-                  </button>
 
-                  <p className="text-center text-xs text-[#6B7280] pt-1">
-                    Already have a team account?{' '}
                     <button
-                      type="button"
-                      onClick={() => {
-                        setTeamAuthMode('signin');
-                        setAuthError('');
-                      }}
-                      className="font-bold text-[#5B21B6] hover:underline cursor-pointer"
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full h-11 rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] hover:from-[#4C1D95] hover:to-[#6D28D9] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_28px_rgba(91,33,182,0.28)] transition-all cursor-pointer"
                     >
-                      Sign In
+                      {authBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <UserPlus className="w-4 h-4" aria-hidden="true" />
+                      )}
+                      <span>{authBusy ? 'Submitting Application...' : 'Submit Application for Approval'}</span>
                     </button>
-                  </p>
-                </form>
+
+                    <p className="text-center text-xs text-[#6B7280] pt-1">
+                      Already approved?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeamAuthMode('signin');
+                          setAuthError('');
+                        }}
+                        className="font-bold text-[#5B21B6] hover:underline cursor-pointer"
+                      >
+                        Sign In
+                      </button>
+                    </p>
+                  </form>
+                )
               ) : authMethod === 'fingerprint' ? (
                 <div className="mt-5 space-y-3.5">
                   {!adminStatus.biometricEnrolled ? (
@@ -1597,7 +1834,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   <div className="flex items-center gap-2.5">
                     <button
                       type="submit"
-                      disabled={authBusy || !adminApiAvailable}
+                      disabled={authBusy}
                       className="flex-1 h-11 rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] hover:from-[#4C1D95] hover:to-[#6D28D9] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_12px_28px_rgba(91,33,182,0.28)] transition-all cursor-pointer"
                     >
                       {authBusy ? (

@@ -81,6 +81,9 @@ export const TeamLoginScreen: React.FC = () => {
       isLoadingAdminMembers={studio.isLoadingAdminMembers}
       adminInquiries={studio.adminInquiries}
       isLoadingInquiries={studio.isLoadingInquiries}
+      adminApplications={studio.adminApplications}
+      isLoadingApplications={studio.isLoadingApplications}
+      pendingApplicationsCount={studio.pendingApplicationsCount}
       adminToken={studio.adminToken}
       adminStatus={studio.adminStatus}
       adminApiAvailable={studio.adminApiAvailable}
@@ -100,6 +103,10 @@ export const TeamLoginScreen: React.FC = () => {
       onToggleVisibility={studio.toggleTeamVisibility}
       onReorderMembers={studio.reorderTeam}
       onResetDefault={studio.resetTeam}
+      onApproveApplication={studio.approveApplication}
+      onRejectApplication={studio.rejectApplication}
+      onDeleteApplication={studio.deleteApplication}
+      onDownloadApplicationCv={studio.downloadApplicationCv}
       onNavigate={studio.navigate}
     />
   );

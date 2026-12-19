@@ -93,11 +93,35 @@ export interface SessionInfo {
   expiresAt: number;
 }
 
+export interface StoredTeamApplication {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  jobTitle: string;
+  specialty?: string;
+  skills: string[];
+  bio: string;
+  portfolioUrl: string;
+  photoUrl: string;
+  cvFileName: string;
+  cvMimeType: string;
+  cvSizeBytes: number;
+  cvDataUrl: string;
+  passwordHash?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  approvedMemberId?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
 export interface StudioStore {
   storeVersion?: number;
   projects: StoredProject[];
   teamMembers: StoredTeamMember[];
   teamAccounts?: StoredTeamAccount[];
+  teamApplications?: StoredTeamApplication[];
   inquiries: StoredInquiry[];
   adminPasscodeHash: string | null;
   biometricDevices?: StoredBiometricDevice[];
@@ -421,6 +445,7 @@ function createInitialStore(): StudioStore {
     projects: structuredClone(DEFAULT_PROJECTS),
     teamMembers: structuredClone(DEFAULT_TEAM_MEMBERS),
     teamAccounts: [],
+    teamApplications: [],
     inquiries: [],
     adminPasscodeHash: null,
     biometricDevices: [],
@@ -445,6 +470,7 @@ export function readStore(): StudioStore {
           ? parsed.teamMembers
           : structuredClone(DEFAULT_TEAM_MEMBERS),
         teamAccounts: Array.isArray(parsed.teamAccounts) ? parsed.teamAccounts : [],
+        teamApplications: Array.isArray(parsed.teamApplications) ? parsed.teamApplications : [],
         inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
         adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
         biometricDevices: Array.isArray(parsed.biometricDevices) ? parsed.biometricDevices : [],
@@ -459,6 +485,7 @@ export function readStore(): StudioStore {
         ? parsed.teamMembers
         : structuredClone(DEFAULT_TEAM_MEMBERS),
       teamAccounts: Array.isArray(parsed.teamAccounts) ? parsed.teamAccounts : [],
+      teamApplications: Array.isArray(parsed.teamApplications) ? parsed.teamApplications : [],
       inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
       adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
       biometricDevices: Array.isArray(parsed.biometricDevices) ? parsed.biometricDevices : [],
@@ -816,6 +843,161 @@ export function sanitizeProjectPayload(
       previewHeadline: sanitizeOptionalString(body.previewHeadline, 200) || title,
       previewSubheadline: sanitizeOptionalString(body.previewSubheadline, 300) || description,
       isSample: Boolean(body.isSample),
+    },
+  };
+}
+
+const ALLOWED_CV_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
+const MAX_CV_BYTES = 4 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+
+export function isValidPhone(phone: string): boolean {
+  const cleaned = phone.trim();
+  if (cleaned.length < 7 || cleaned.length > 25) return false;
+  if (!/^[+\d][\d\s().-]{6,24}$/.test(cleaned)) return false;
+  const digitCount = cleaned.replace(/\D/g, '').length;
+  return digitCount >= 7 && digitCount <= 15;
+}
+
+export function sanitizeCvFileName(raw: string): string {
+  const base = raw.split(/[/\\]/).pop() || 'applicant-cv.pdf';
+  const cleaned = base
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[._]+/, '')
+    .slice(0, 120);
+  return cleaned || 'applicant-cv.pdf';
+}
+
+export function toApplicationSummary(app: StoredTeamApplication) {
+  return {
+    id: app.id,
+    fullName: app.fullName,
+    email: app.email,
+    phone: app.phone,
+    jobTitle: app.jobTitle,
+    specialty: app.specialty,
+    skills: app.skills,
+    bio: app.bio,
+    portfolioUrl: app.portfolioUrl,
+    photoUrl: app.photoUrl,
+    cvFileName: app.cvFileName,
+    cvMimeType: app.cvMimeType,
+    cvSizeBytes: app.cvSizeBytes,
+    status: app.status,
+    adminNote: app.adminNote,
+    createdAt: app.createdAt,
+    reviewedAt: app.reviewedAt,
+    approvedMemberId: app.approvedMemberId,
+    hasAccountPassword: Boolean(app.passwordHash),
+  };
+}
+
+export function parseBase64DataUrl(
+  dataUrl: string
+): { mimeType: string; buffer: Buffer } | null {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase();
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0) return null;
+  return { mimeType, buffer };
+}
+
+export function sanitizeTeamApplicationPayload(
+  body: Record<string, unknown>
+): {
+  error?: string;
+  application?: Omit<StoredTeamApplication, 'id' | 'status' | 'createdAt' | 'passwordHash'>;
+} {
+  const fullName = typeof body.fullName === 'string' ? body.fullName.trim().slice(0, 120) : '';
+  const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 25) : '';
+  const jobTitle = typeof body.jobTitle === 'string' ? body.jobTitle.trim().slice(0, 120) : '';
+  const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 800) : '';
+  const portfolioUrl = sanitizeHttpUrl(body.portfolioUrl, 400);
+
+  if (fullName.length < 2) return { error: 'Full name must be at least 2 characters.' };
+  if (!email || !isValidEmail(email)) return { error: 'Please enter a valid email address.' };
+  if (!isValidPhone(phone)) return { error: 'Please enter a valid phone number (7–15 digits).' };
+  if (jobTitle.length < 2) return { error: 'Please enter the role or work you are applying for.' };
+  if (!portfolioUrl) {
+    return { error: 'Please provide a valid portfolio link starting with https:// or http://.' };
+  }
+  if (bio.length < 10) return { error: 'Please write a short bio (at least 10 characters).' };
+
+  const photoUrl = sanitizePhotoUrl(body.photoUrl);
+  if (!photoUrl) {
+    return { error: 'Please upload a profile photo (JPG, PNG, or WEBP).' };
+  }
+  if (photoUrl.startsWith('data:')) {
+    const parsedPhoto = parseBase64DataUrl(photoUrl);
+    if (!parsedPhoto || !/^image\/(jpeg|jpg|png|webp)$/.test(parsedPhoto.mimeType)) {
+      return { error: 'Profile photo must be a valid JPG, PNG, or WEBP image.' };
+    }
+    if (parsedPhoto.buffer.length > MAX_PHOTO_BYTES) {
+      return { error: 'Profile photo must be smaller than 2 MB.' };
+    }
+  }
+
+  const rawCvDataUrl = typeof body.cvDataUrl === 'string' ? body.cvDataUrl.trim() : '';
+  const rawCvFileName = typeof body.cvFileName === 'string' ? body.cvFileName.trim() : '';
+  const rawCvMimeType = typeof body.cvMimeType === 'string' ? body.cvMimeType.trim().toLowerCase() : '';
+
+  if (!rawCvDataUrl || !rawCvFileName) {
+    return { error: 'Please upload your CV (PDF, DOC, or DOCX).' };
+  }
+
+  const parsedCv = parseBase64DataUrl(rawCvDataUrl);
+  if (!parsedCv) {
+    return { error: 'CV file could not be read. Please upload a valid PDF, DOC, or DOCX file.' };
+  }
+
+  const effectiveMime = ALLOWED_CV_MIME_TYPES.has(parsedCv.mimeType)
+    ? parsedCv.mimeType
+    : ALLOWED_CV_MIME_TYPES.has(rawCvMimeType)
+      ? rawCvMimeType
+      : '';
+  if (!effectiveMime) {
+    return { error: 'CV must be a PDF, DOC, or DOCX file.' };
+  }
+  if (parsedCv.buffer.length > MAX_CV_BYTES) {
+    return { error: 'CV file must be smaller than 4 MB.' };
+  }
+
+  const skills = Array.isArray(body.skills)
+    ? body.skills
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 60))
+        .slice(0, 8)
+    : typeof body.skills === 'string'
+      ? body.skills
+          .split(',')
+          .map((s) => s.trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+
+  return {
+    application: {
+      fullName,
+      email,
+      phone,
+      jobTitle,
+      specialty: sanitizeOptionalString(body.specialty, 200),
+      skills,
+      bio,
+      portfolioUrl,
+      photoUrl,
+      cvFileName: sanitizeCvFileName(rawCvFileName),
+      cvMimeType: effectiveMime,
+      cvSizeBytes: parsedCv.buffer.length,
+      cvDataUrl: `data:${effectiveMime};base64,${parsedCv.buffer.toString('base64')}`,
     },
   };
 }

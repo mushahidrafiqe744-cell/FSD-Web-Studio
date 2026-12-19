@@ -170,11 +170,69 @@ create policy "Deny direct client access to studio_settings"
   with check (false);
 
 -- -----------------------------------------------------------------------------
+-- 6b. Team Applications (Pending Approval — CV, Photo, Phone, Portfolio)
+-- -----------------------------------------------------------------------------
+create table if not exists public.team_applications (
+  id text primary key,
+  full_name text not null check (char_length(full_name) between 2 and 120),
+  email text not null check (char_length(email) between 5 and 160),
+  phone text not null check (char_length(phone) between 7 and 40),
+  job_title text not null check (char_length(job_title) between 2 and 120),
+  specialty text,
+  skills text[] not null default '{}',
+  bio text not null check (char_length(bio) between 10 and 800),
+  portfolio_url text not null,
+  photo_url text not null,
+  cv_file_name text not null,
+  cv_mime_type text not null,
+  cv_size_bytes integer not null check (cv_size_bytes > 0 and cv_size_bytes <= 4194304),
+  cv_data_url text not null,
+  password_hash text,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  admin_note text,
+  approved_member_id text references public.team_members(id) on delete set null,
+  created_at timestamptz not null default now(),
+  reviewed_at timestamptz
+);
+
+alter table public.team_applications enable row level security;
+
+drop policy if exists "Public can submit team applications" on public.team_applications;
+create policy "Public can submit team applications"
+  on public.team_applications
+  for insert
+  to anon, authenticated
+  with check (status = 'pending');
+
+drop policy if exists "Deny direct client reads of team_applications" on public.team_applications;
+create policy "Deny direct client reads of team_applications"
+  on public.team_applications
+  for select
+  to anon, authenticated
+  using (false);
+
+drop policy if exists "Deny direct client updates of team_applications" on public.team_applications;
+create policy "Deny direct client updates of team_applications"
+  on public.team_applications
+  for update
+  to anon, authenticated
+  using (false)
+  with check (false);
+
+drop policy if exists "Deny direct client deletes of team_applications" on public.team_applications;
+create policy "Deny direct client deletes of team_applications"
+  on public.team_applications
+  for delete
+  to anon, authenticated
+  using (false);
+
+-- -----------------------------------------------------------------------------
 -- 7. Helpful Indexes & updated_at Trigger
 -- -----------------------------------------------------------------------------
 create index if not exists idx_projects_sort_order on public.projects (sort_order, created_at);
 create index if not exists idx_team_members_sort_order on public.team_members (is_visible, sort_order);
 create index if not exists idx_team_accounts_email on public.team_accounts (lower(email));
+create index if not exists idx_team_applications_status on public.team_applications (status, created_at desc);
 create index if not exists idx_inquiries_created_at on public.inquiries (created_at desc);
 
 create or replace function public.set_updated_at()

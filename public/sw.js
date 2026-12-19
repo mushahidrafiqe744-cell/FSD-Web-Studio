@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fsd-studio-pwa-v1';
+const CACHE_NAME = 'fsd-studio-pwa-v2';
 const APP_ASSETS = [
   '/',
   '/about',

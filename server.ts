@@ -19,15 +19,20 @@ import {
   issueSessionToken,
   isValidEmail,
   normalizeEmail,
+  parseBase64DataUrl,
   readStore,
   revokeBiometricDeviceToken,
   revokeMemberSessions,
   revokeSessionToken,
+  sanitizeCvFileName,
   sanitizeProjectPayload,
+  sanitizeTeamApplicationPayload,
   sanitizeTeamPayload,
   type StoredInquiry,
+  type StoredTeamApplication,
   type StoredTeamMember,
   timingSafeCompareText,
+  toApplicationSummary,
   verifyBiometricDeviceToken,
   verifyPasscodeHash,
   verifySameOriginAndHeader,
@@ -60,11 +65,16 @@ function getBody(req: Request): Record<string, unknown> {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   app.get('/sw.js', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Service-Worker-Allowed', '/');
+    next();
+  });
+
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     next();
   });
 
@@ -281,108 +291,258 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
-  // Team Member Self-Signup & Profile Auth
+  // Team Applications (Require Admin Approval Before Joining Public Team)
   // ---------------------------------------------------------------------------
 
-  app.post('/api/team-auth/signup', (req: Request, res: Response) => {
+  const handleTeamApplicationSubmit = (req: Request, res: Response) => {
     const body = getBody(req);
-    const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
-    const enableFingerprint = body.enableFingerprint === true;
 
-    if (!email || !isValidEmail(email)) {
-      res.status(400).json({ error: 'Please enter a valid email address.' });
+    const parsed = sanitizeTeamApplicationPayload(body);
+    if (parsed.error || !parsed.application) {
+      res.status(400).json({ error: parsed.error || 'Please complete all required application fields.' });
       return;
     }
+
+    const { email } = parsed.application;
     if (email === STUDIO_ADMIN_EMAIL.toLowerCase()) {
       res.status(409).json({ error: 'This email belongs to Studio Admin. Sign in using Studio Admin mode.' });
       return;
     }
+
     if (password.length < 8 || password.length > 128) {
       res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
       return;
     }
 
-    const normalizedSkills = Array.isArray(body.skills)
-      ? body.skills
-      : typeof body.skills === 'string'
-        ? body.skills
-            .split(',')
-            .map((item) => item.trim())
-            .filter(Boolean)
-        : undefined;
+    const store = readStore();
+    if (findTeamAccountByEmail(store, email)) {
+      res.status(409).json({ error: 'An active team account with this email already exists. Sign in instead.' });
+      return;
+    }
+
+    const existingPending = (store.teamApplications || []).find(
+      (a) => a.email.toLowerCase() === email && a.status === 'pending'
+    );
+    if (existingPending) {
+      res.status(409).json({
+        error: 'Your application with this email is already submitted and waiting for admin approval.',
+      });
+      return;
+    }
+
+    const newApplication: StoredTeamApplication = {
+      id: `app-${crypto.randomBytes(6).toString('hex')}`,
+      ...parsed.application,
+      passwordHash: hashPasscode(password),
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+
+    store.teamApplications = [newApplication, ...(store.teamApplications || [])];
+    writeStore(store);
+
+    res.status(201).json({
+      ok: true,
+      pendingApproval: true,
+      applicationId: newApplication.id,
+      message:
+        'Application submitted! Your profile will appear on the team page once Studio Admin reviews and approves your application.',
+    });
+  };
+
+  app.post('/api/team-auth/signup', handleTeamApplicationSubmit);
+  app.post('/api/team-applications', handleTeamApplicationSubmit);
+
+  app.get('/api/admin/applications', (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
+      return;
+    }
+    const store = readStore();
+    const list = (store.teamApplications || [])
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(toApplicationSummary);
+    const pendingCount = list.filter((a) => a.status === 'pending').length;
+    res.json({ applications: list, pendingCount });
+  });
+
+  app.get('/api/admin/applications/:id/cv', (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const store = readStore();
+    const application = (store.teamApplications || []).find((a) => a.id === id);
+    if (!application) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    const parsedCv = parseBase64DataUrl(application.cvDataUrl);
+    if (!parsedCv) {
+      res.status(500).json({ error: 'Stored CV file is invalid.' });
+      return;
+    }
+    const safeName = sanitizeCvFileName(application.cvFileName);
+    res.setHeader('Content-Type', application.cvMimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(parsedCv.buffer);
+  });
+
+  app.post('/api/admin/applications/:id/approve', (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const body = getBody(req);
+    const adminNote =
+      typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : undefined;
+
+    const store = readStore();
+    const apps = store.teamApplications || [];
+    const idx = apps.findIndex((a) => a.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    const application = apps[idx];
+    if (application.status === 'approved') {
+      res.status(409).json({ error: 'This application has already been approved.' });
+      return;
+    }
 
     const parsedMember = sanitizeTeamPayload({
-      ...body,
-      skills: normalizedSkills,
+      fullName: application.fullName,
+      jobTitle: application.jobTitle,
+      specialty: application.specialty || application.jobTitle,
+      bio: application.bio,
+      skills: application.skills,
+      photoUrl: application.photoUrl,
+      portfolioUrl: application.portfolioUrl,
       isFeatured: false,
       isVisible: true,
     });
 
     if (parsedMember.error || !parsedMember.member) {
-      res.status(400).json({ error: parsedMember.error || 'Please complete all required profile details.' });
+      res.status(400).json({ error: parsedMember.error || 'Could not create team member profile.' });
       return;
     }
-
-    const store = readStore();
-    if (findTeamAccountByEmail(store, email)) {
-      res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
-      return;
-    }
-
-    const accountId = `acct-${crypto.randomBytes(6).toString('hex')}`;
-    const passwordHash = hashPasscode(password);
-    const newAccount = {
-      id: accountId,
-      email,
-      passwordHash,
-      memberId: parsedMember.member.id,
-      fullName: parsedMember.member.fullName,
-      jobTitle: parsedMember.member.jobTitle,
-      createdAt: new Date().toISOString(),
-    };
 
     store.teamMembers.push(parsedMember.member);
-    store.teamAccounts = [...(store.teamAccounts || []), newAccount];
-    writeStore(store);
 
-    const token = issueSessionToken({
-      role: 'member',
-      accountId: newAccount.id,
-      memberId: parsedMember.member.id,
-      email: newAccount.email,
-      fullName: parsedMember.member.fullName,
-      jobTitle: parsedMember.member.jobTitle,
-    });
-
-    let biometricEnrolled = false;
-    if (enableFingerprint && verifySameOriginAndHeader(req)) {
-      const existingRaw = extractBiometricCookie(req);
-      if (existingRaw) {
-        revokeBiometricDeviceToken(existingRaw);
-      }
-      const { rawToken } = issueBiometricDeviceToken(parsedMember.member.fullName, {
-        role: 'member',
-        accountId: newAccount.id,
-        memberId: parsedMember.member.id,
-      });
-      biometricEnrolled = true;
-      res.setHeader('Set-Cookie', buildBiometricSetCookieHeader(rawToken, THIRTY_DAYS_SECONDS));
+    if (application.passwordHash && !findTeamAccountByEmail(store, application.email)) {
+      const accountId = `acct-${crypto.randomBytes(6).toString('hex')}`;
+      store.teamAccounts = [
+        ...(store.teamAccounts || []),
+        {
+          id: accountId,
+          email: application.email,
+          passwordHash: application.passwordHash,
+          memberId: parsedMember.member.id,
+          fullName: parsedMember.member.fullName,
+          jobTitle: parsedMember.member.jobTitle,
+          createdAt: new Date().toISOString(),
+        },
+      ];
     }
 
-    res.status(201).json({
-      token,
-      role: 'member' as const,
-      biometricEnrolled,
-      account: {
-        id: newAccount.id,
-        email: newAccount.email,
-        fullName: newAccount.fullName,
-        jobTitle: newAccount.jobTitle,
-        memberId: newAccount.memberId,
-      },
+    apps[idx] = {
+      ...application,
+      status: 'approved',
+      adminNote: adminNote || application.adminNote,
+      approvedMemberId: parsedMember.member.id,
+      reviewedAt: new Date().toISOString(),
+    };
+    store.teamApplications = apps;
+    writeStore(store);
+
+    const list = apps
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(toApplicationSummary);
+
+    res.json({
+      application: toApplicationSummary(apps[idx]),
+      applications: list,
+      pendingCount: list.filter((a) => a.status === 'pending').length,
       member: parsedMember.member,
+      members: store.teamMembers,
       visibleMembers: getVisibleTeam(store.teamMembers),
+    });
+  });
+
+  app.post('/api/admin/applications/:id/reject', (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const body = getBody(req);
+    const adminNote =
+      typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : undefined;
+
+    const store = readStore();
+    const apps = store.teamApplications || [];
+    const idx = apps.findIndex((a) => a.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    if (apps[idx].status === 'approved') {
+      res.status(409).json({ error: 'Approved applications cannot be rejected here. Remove the member from Team Roster instead.' });
+      return;
+    }
+
+    apps[idx] = {
+      ...apps[idx],
+      status: 'rejected',
+      adminNote: adminNote || apps[idx].adminNote,
+      reviewedAt: new Date().toISOString(),
+    };
+    store.teamApplications = apps;
+    writeStore(store);
+
+    const list = apps
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(toApplicationSummary);
+
+    res.json({
+      application: toApplicationSummary(apps[idx]),
+      applications: list,
+      pendingCount: list.filter((a) => a.status === 'pending').length,
+    });
+  });
+
+  app.delete('/api/admin/applications/:id', (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const store = readStore();
+    const existing = store.teamApplications || [];
+    const next = existing.filter((a) => a.id !== id);
+    if (next.length === existing.length) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    store.teamApplications = next;
+    writeStore(store);
+
+    const list = next
+      .slice()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(toApplicationSummary);
+
+    res.json({
+      applications: list,
+      pendingCount: list.filter((a) => a.status === 'pending').length,
     });
   });
 
@@ -401,8 +561,28 @@ async function startServer() {
 
     if (!account) {
       verifyPasscodeHash(password, DUMMY_HASH);
+      const pendingApp = (store.teamApplications || []).find(
+        (a) => a.email.toLowerCase() === email && a.status === 'pending'
+      );
+      if (pendingApp) {
+        res.status(403).json({
+          error: 'Your application is pending admin approval. You can sign in once Studio Admin approves you.',
+        });
+        return;
+      }
+      const rejectedApp = (store.teamApplications || []).find(
+        (a) => a.email.toLowerCase() === email && a.status === 'rejected'
+      );
+      if (rejectedApp) {
+        res.status(403).json({
+          error: rejectedApp.adminNote
+            ? `Your application was not approved: ${rejectedApp.adminNote}`
+            : 'Your previous application was not approved. Please contact Studio Admin.',
+        });
+        return;
+      }
       res.status(401).json({
-        error: 'Invalid email or password. If you are a new team member, switch to Sign Up.',
+        error: 'Invalid email or password. If you are a new member, submit an application first.',
       });
       return;
     }

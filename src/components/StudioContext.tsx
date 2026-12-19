@@ -18,6 +18,7 @@ import type {
   MemberProfileUpdatePayload,
   PageId,
   ProjectItem,
+  TeamApplicationSummary,
   TeamMember,
   TeamSignupPayload,
 } from '@/types';
@@ -76,6 +77,9 @@ interface StudioContextValue {
   isLoadingAdminMembers: boolean;
   adminInquiries: InquiryRecord[];
   isLoadingInquiries: boolean;
+  adminApplications: TeamApplicationSummary[];
+  isLoadingApplications: boolean;
+  pendingApplicationsCount: number;
   adminApiAvailable: boolean;
   navigate: (page: PageId, preselectedService?: string) => void;
   openProject: (project: ProjectItem, initialTab?: 'details' | 'live') => void;
@@ -84,7 +88,7 @@ interface StudioContextValue {
   loginAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   signupTeamMember: (
     payload: TeamSignupPayload
-  ) => Promise<{ ok: boolean; token?: string; member?: TeamMember; biometricEnrolled?: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; pendingApproval?: boolean; message?: string; error?: string }>;
   loginTeamMember: (
     email: string,
     password: string
@@ -102,6 +106,10 @@ interface StudioContextValue {
   toggleTeamVisibility: (id: string, isVisible: boolean) => Promise<{ ok: boolean; error?: string }>;
   reorderTeam: (orderedIds: string[]) => Promise<{ ok: boolean; error?: string }>;
   resetTeam: () => Promise<{ ok: boolean; error?: string }>;
+  approveApplication: (id: string, adminNote?: string) => Promise<{ ok: boolean; error?: string }>;
+  rejectApplication: (id: string, adminNote?: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteApplication: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  downloadApplicationCv: (id: string, fallbackFileName: string) => Promise<{ ok: boolean; error?: string }>;
   addProject: (project: Omit<ProjectItem, 'id'>) => Promise<{ ok: boolean; error?: string }>;
   updateProject: (project: ProjectItem) => Promise<{ ok: boolean; error?: string }>;
   deleteProject: (id: string) => Promise<{ ok: boolean; error?: string }>;
@@ -158,6 +166,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isLoadingAdminMembers, setIsLoadingAdminMembers] = useState(false);
   const [adminInquiries, setAdminInquiries] = useState<InquiryRecord[]>([]);
   const [isLoadingInquiries, setIsLoadingInquiries] = useState(false);
+  const [adminApplications, setAdminApplications] = useState<TeamApplicationSummary[]>([]);
+  const [isLoadingApplications, setIsLoadingApplications] = useState(false);
   const [adminApiAvailable, setAdminApiAvailable] = useState(true);
 
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
@@ -241,6 +251,25 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
+  const fetchAdminApplications = useCallback(async (token: string) => {
+    setIsLoadingApplications(true);
+    try {
+      const res = await fetch('/api/admin/applications', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) return;
+      const data = await res.json();
+      if (Array.isArray(data.applications)) {
+        setAdminApplications(data.applications);
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setIsLoadingApplications(false);
+    }
+  }, []);
+
   const fetchAdminTeam = useCallback(async (token: string) => {
     setIsLoadingAdminMembers(true);
     try {
@@ -282,33 +311,67 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const refreshAdminStatus = useCallback(async () => {
-    try {
-      const headers: Record<string, string> = {};
-      if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
-      const res = await fetch('/api/admin/status', { headers });
-      const ct = res.headers.get('content-type') || '';
-      if (!res.ok || !ct.includes('application/json')) {
-        setAdminApiAvailable(false);
-        return;
-      }
-      setAdminApiAvailable(true);
-      const data: AdminStatus = await res.json();
-      setAdminStatus(data);
-      if (data.authenticated && adminToken) {
-        if (data.role === 'member') {
-          await fetchOwnMemberProfile(adminToken);
-        } else {
-          await Promise.all([fetchAdminTeam(adminToken), fetchAdminInquiries(adminToken)]);
+    const headers: Record<string, string> = {};
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch('/api/admin/status', {
+          headers,
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) {
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, attempt * 350));
+            continue;
+          }
+          setAdminApiAvailable(false);
+          return;
         }
-      } else if (!data.authenticated && adminToken) {
-        setAdminToken(null);
-        setCurrentMemberProfile(null);
-        setAdminInquiries([]);
+        setAdminApiAvailable(true);
+        const data: AdminStatus = await res.json();
+        setAdminStatus(data);
+        if (data.authenticated && adminToken) {
+          if (data.role === 'member') {
+            await fetchOwnMemberProfile(adminToken);
+          } else {
+            await Promise.all([
+              fetchAdminTeam(adminToken),
+              fetchAdminInquiries(adminToken),
+              fetchAdminApplications(adminToken),
+            ]);
+          }
+        } else if (!data.authenticated && adminToken) {
+          setAdminToken(null);
+          setCurrentMemberProfile(null);
+          setAdminInquiries([]);
+          setAdminApplications([]);
+        }
+        return;
+      } catch {
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, attempt * 350));
+          continue;
+        }
+        setAdminApiAvailable(false);
       }
-    } catch {
-      setAdminApiAvailable(false);
     }
-  }, [adminToken, fetchAdminInquiries, fetchAdminTeam, fetchOwnMemberProfile]);
+  }, [adminToken, fetchAdminApplications, fetchAdminInquiries, fetchAdminTeam, fetchOwnMemberProfile]);
+
+  useEffect(() => {
+    const handleReconnect = () => {
+      void refreshAdminStatus();
+    };
+    window.addEventListener('online', handleReconnect);
+    window.addEventListener('focus', handleReconnect);
+    return () => {
+      window.removeEventListener('online', handleReconnect);
+      window.removeEventListener('focus', handleReconnect);
+    };
+  }, [refreshAdminStatus]);
 
   const claimAdmin = async (passcode: string): Promise<{ ok: boolean; token?: string; error?: string }> => {
     try {
@@ -337,7 +400,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         role: 'admin',
         accountLabel: 'Studio Admin',
       }));
-      await Promise.all([fetchAdminTeam(data.token), fetchAdminInquiries(data.token)]);
+      await Promise.all([
+        fetchAdminTeam(data.token),
+        fetchAdminInquiries(data.token),
+        fetchAdminApplications(data.token),
+      ]);
       return { ok: true, token: data.token };
     } catch {
       return { ok: false, error: 'Network error while claiming admin access.' };
@@ -370,7 +437,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         role: 'admin',
         accountLabel: 'Studio Admin',
       }));
-      await Promise.all([fetchAdminTeam(data.token), fetchAdminInquiries(data.token)]);
+      await Promise.all([
+        fetchAdminTeam(data.token),
+        fetchAdminInquiries(data.token),
+        fetchAdminApplications(data.token),
+      ]);
       return { ok: true, token: data.token };
     } catch {
       return { ok: false, error: 'Network error while verifying passcode.' };
@@ -379,9 +450,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const signupTeamMember = async (
     payload: TeamSignupPayload
-  ): Promise<{ ok: boolean; token?: string; member?: TeamMember; biometricEnrolled?: boolean; error?: string }> => {
+  ): Promise<{ ok: boolean; pendingApproval?: boolean; message?: string; error?: string }> => {
     try {
-      const res = await fetch('/api/team-auth/signup', {
+      const res = await fetch('/api/team-applications', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -395,34 +466,117 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return { ok: false, error: 'Team backend API is unavailable in static mode.' };
       }
       const data = await res.json();
-      if (!res.ok || !data.token) {
-        return { ok: false, error: data.error || 'Could not complete team member sign up.' };
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Could not submit your application.' };
       }
       setAdminApiAvailable(true);
-      setAdminToken(data.token);
-      setAdminInquiries([]);
-      if (data.member) {
-        setCurrentMemberProfile(data.member);
-      }
-      if (Array.isArray(data.visibleMembers)) {
-        setTeamMembers(data.visibleMembers);
-      }
-      setAdminStatus((prev) => ({
-        ...prev,
-        authenticated: true,
-        role: 'member',
-        accountLabel: data.member?.fullName || payload.fullName,
-        memberId: data.member?.id,
-        biometricEnrolled: Boolean(data.biometricEnrolled || prev.biometricEnrolled),
-      }));
       return {
         ok: true,
-        token: data.token,
-        member: data.member,
-        biometricEnrolled: Boolean(data.biometricEnrolled),
+        pendingApproval: true,
+        message:
+          data.message ||
+          'Application submitted! Studio Admin will review your CV, photo, and details before adding you to the team.',
       };
     } catch {
-      return { ok: false, error: 'Network error while creating your team account.' };
+      return { ok: false, error: 'Network error while submitting your application.' };
+    }
+  };
+
+  const approveApplication = async (
+    id: string,
+    adminNote?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!adminToken) return { ok: false, error: 'Admin sign in required.' };
+    try {
+      const res = await fetch(`/api/admin/applications/${encodeURIComponent(id)}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ adminNote }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Could not approve application.' };
+      }
+      if (Array.isArray(data.applications)) setAdminApplications(data.applications);
+      if (Array.isArray(data.members)) setAdminMembers(data.members);
+      if (Array.isArray(data.visibleMembers)) setTeamMembers(data.visibleMembers);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while approving application.' };
+    }
+  };
+
+  const rejectApplication = async (
+    id: string,
+    adminNote?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!adminToken) return { ok: false, error: 'Admin sign in required.' };
+    try {
+      const res = await fetch(`/api/admin/applications/${encodeURIComponent(id)}/reject`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ adminNote }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Could not reject application.' };
+      }
+      if (Array.isArray(data.applications)) setAdminApplications(data.applications);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while rejecting application.' };
+    }
+  };
+
+  const deleteApplication = async (id: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!adminToken) return { ok: false, error: 'Admin sign in required.' };
+    try {
+      const res = await fetch(`/api/admin/applications/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Could not delete application.' };
+      }
+      if (Array.isArray(data.applications)) setAdminApplications(data.applications);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while deleting application.' };
+    }
+  };
+
+  const downloadApplicationCv = async (
+    id: string,
+    fallbackFileName: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!adminToken) return { ok: false, error: 'Admin sign in required.' };
+    try {
+      const res = await fetch(`/api/admin/applications/${encodeURIComponent(id)}/cv`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return { ok: false, error: err.error || 'Could not download CV.' };
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fallbackFileName || 'applicant-cv.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while downloading CV.' };
     }
   };
 
@@ -591,7 +745,11 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } else {
         setCurrentMemberProfile(null);
-        await Promise.all([fetchAdminTeam(data.token), fetchAdminInquiries(data.token)]);
+        await Promise.all([
+          fetchAdminTeam(data.token),
+          fetchAdminInquiries(data.token),
+          fetchAdminApplications(data.token),
+        ]);
       }
       return { ok: true, role: sessionRole, accountLabel: data.accountLabel };
     } catch {
@@ -604,6 +762,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAdminToken(null);
     setCurrentMemberProfile(null);
     setAdminInquiries([]);
+    setAdminApplications([]);
     setAdminStatus((prev) => ({ ...prev, authenticated: false, role: undefined, memberId: undefined }));
     if (token) {
       try {
@@ -737,6 +896,9 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isLoadingAdminMembers,
         adminInquiries,
         isLoadingInquiries,
+        adminApplications,
+        isLoadingApplications,
+        pendingApplicationsCount: adminApplications.filter((a) => a.status === 'pending').length,
         adminApiAvailable,
         navigate,
         openProject,
@@ -756,6 +918,10 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleTeamVisibility,
         reorderTeam,
         resetTeam,
+        approveApplication,
+        rejectApplication,
+        deleteApplication,
+        downloadApplicationCv,
         addProject,
         updateProject,
         deleteProject,

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowUpRight, Github, Globe, Linkedin, Lock, User } from 'lucide-react';
+import { ArrowUpRight, Github, Globe, Linkedin, Lock, User, UserPlus } from 'lucide-react';
 import { normalizeExternalUrl, STUDIO_IMAGES } from '../data/studioData';
 import type { AdminStatus, PageId, TeamMember } from '../types';
 import {
@@ -111,14 +111,30 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
           </ScrollReveal>
 
           <ScrollReveal direction="left" delay={0.08}>
-            <MagneticButton
-              type="button"
-              onClick={() => (onNavigate ? onNavigate('team-login') : setAdminOpen(true))}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#101B16] bg-[#B9F6CA] hover:bg-[#9ef0b5] rounded-full border border-[#101B16]/10 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{adminToken && adminStatus.authenticated ? 'Open Team Portal' : 'Team Login'}</span>
-            </MagneticButton>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <MagneticButton
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.sessionStorage.setItem('fsd_open_apply', '1');
+                  }
+                  if (onNavigate) onNavigate('team-login');
+                  else setAdminOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#101B16] hover:bg-[#1e3128] rounded-full shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-[#B9F6CA]" aria-hidden="true" />
+                <span>Apply to Join Team</span>
+              </MagneticButton>
+              <MagneticButton
+                type="button"
+                onClick={() => (onNavigate ? onNavigate('team-login') : setAdminOpen(true))}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#101B16] bg-[#B9F6CA] hover:bg-[#9ef0b5] rounded-full border border-[#101B16]/10 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{adminToken && adminStatus.authenticated ? 'Open Team Portal' : 'Team Login'}</span>
+              </MagneticButton>
+            </div>
           </ScrollReveal>
         </div>
 
