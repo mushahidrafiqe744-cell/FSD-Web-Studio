@@ -47,7 +47,7 @@ export const TeamPage: React.FC<TeamPageProps> = ({
 }) => {
   return (
     <div className="bg-white text-[#101B16]">
-      <WelcomeToTheTeam />
+      <WelcomeToTheTeam members={members} />
 
       <TeamSection
         members={members}

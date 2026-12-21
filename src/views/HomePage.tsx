@@ -692,7 +692,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </section>
 
-      <WelcomeToTheTeam />
+      <WelcomeToTheTeam members={teamMembers} />
 
       <TeamSection
         members={teamMembers}

@@ -1,17 +1,5 @@
-const CACHE_NAME = 'fsd-studio-pwa-v2';
-const APP_ASSETS = [
-  '/',
-  '/about',
-  '/team',
-  '/services',
-  '/projects',
-  '/contact',
-  '/team-login',
-  '/icon.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
-];
+const CACHE_NAME = 'fsd-studio-pwa-v5';
+const APP_ASSETS = [];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -40,8 +28,16 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate') return;
   if (url.pathname.startsWith('/api/')) return;
-  if (url.pathname.startsWith('/_next/webpack-hmr')) return;
+  if (
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
 
   event.respondWith(
     fetch(request)
@@ -55,10 +51,6 @@ self.addEventListener('fetch', (event) => {
       .catch(async () => {
         const cached = await caches.match(request);
         if (cached) return cached;
-        if (request.mode === 'navigate') {
-          const fallback = await caches.match('/');
-          if (fallback) return fallback;
-        }
         return new Response('Offline', { status: 503, statusText: 'Offline' });
       })
   );

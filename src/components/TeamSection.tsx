@@ -178,7 +178,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
           <ScrollReveal className="bg-white rounded-3xl border border-[#101B16]/10 p-12 text-center space-y-4">
             <p className="font-display font-bold text-lg text-[#101B16]">No public team profiles active right now</p>
             <p className="text-sm text-[#101B16]/65 max-w-md mx-auto">
-              Open the Admin Dashboard to publish or add team member profiles.
+              Team member profiles will appear here once published.
             </p>
             <MagneticButton
               type="button"
@@ -274,7 +274,7 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
                                 {member.jobTitle}
                               </span>
                               <span className="mt-1 text-[11px] text-white/55 text-center">
-                                Photo upload via Admin Panel
+                                Profile photo coming soon
                               </span>
                             </div>
                           )}

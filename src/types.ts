@@ -1,4 +1,4 @@
-export type PageId = 'home' | 'about' | 'team' | 'team-login' | 'services' | 'projects' | 'contact';
+export type PageId = 'home' | 'about' | 'team' | 'team-login' | 'admin' | 'services' | 'projects' | 'contact';
 
 export type ServiceIconName =
   | 'Globe'
@@ -124,6 +124,8 @@ export interface InquiryFormData {
   description: string;
   selectedScopes: string[];
 }
+
+export type BackendConnectionState = 'checking' | 'connected' | 'error';
 
 export interface AdminStatus {
   envConfigured: boolean;

@@ -2,17 +2,42 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { Resend } from 'resend';
+import { checkSupabaseDiagnostics } from './src/lib/supabase/server.ts';
+import {
+  createProjectRecord,
+  createTeamMemberRecord,
+  deleteProjectRecord,
+  deleteTeamApplicationRecord,
+  deleteTeamMemberRecord,
+  findTeamAccountByEmailAsync,
+  getActiveStorageMode,
+  getAdminPasscodeHash,
+  listAllTeamMembers,
+  listInquiries,
+  listProjects,
+  listTeamAccounts,
+  listTeamApplications,
+  listVisibleTeamMembers,
+  reorderTeamMemberRecords,
+  resetProjectRecords,
+  resetTeamMemberRecords,
+  saveAdminPasscodeHash,
+  saveInquiryRecord,
+  saveTeamAccountRecord,
+  saveTeamApplicationRecord,
+  setTeamMemberVisibilityRecord,
+  updateProjectRecord,
+  updateTeamMemberRecord,
+} from './src/lib/supabase/studioRepo.ts';
 import {
   buildBiometricSetCookieHeader,
   DEFAULT_PROJECTS,
   DEFAULT_TEAM_MEMBERS,
   extractBearerToken,
   extractBiometricCookie,
-  findTeamAccountByEmail,
   getSessionFromRequest,
-  getVisibleTeam,
   hashPasscode,
   isAdminRequest,
   issueBiometricDeviceToken,
@@ -20,7 +45,6 @@ import {
   isValidEmail,
   normalizeEmail,
   parseBase64DataUrl,
-  readStore,
   revokeBiometricDeviceToken,
   revokeMemberSessions,
   revokeSessionToken,
@@ -30,13 +54,11 @@ import {
   sanitizeTeamPayload,
   type StoredInquiry,
   type StoredTeamApplication,
-  type StoredTeamMember,
   timingSafeCompareText,
   toApplicationSummary,
   verifyBiometricDeviceToken,
   verifyPasscodeHash,
   verifySameOriginAndHeader,
-  writeStore,
 } from './src/lib/studioStore.ts';
 
 dotenv.config({ path: ['.env.local', '.env'] });
@@ -65,6 +87,7 @@ function getBody(req: Request): Record<string, unknown> {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/sw.js', (_req, res, next) => {
@@ -78,15 +101,55 @@ async function startServer() {
     next();
   });
 
+  app.get('/api/health', async (req: Request, res: Response) => {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const [projects, members, accounts, apps, inquiries, savedHash, supabase] = await Promise.all([
+      listProjects({ bypassCache: force }),
+      listAllTeamMembers({ bypassCache: force }),
+      listTeamAccounts(),
+      listTeamApplications(),
+      listInquiries(),
+      getAdminPasscodeHash(),
+      checkSupabaseDiagnostics(force),
+    ]);
+    res.json({
+      ok: true,
+      storageMode: getActiveStorageMode(),
+      adminEnvConfigured: Boolean(process.env.TEAM_ADMIN_PASSCODE?.trim()),
+      adminClaimed: Boolean(process.env.TEAM_ADMIN_PASSCODE?.trim() || savedHash),
+      counts: {
+        projects: projects.length,
+        teamMembers: members.length,
+        teamAccounts: accounts.length,
+        teamApplications: apps.length,
+        inquiries: inquiries.length,
+      },
+      supabase,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/bootstrap', async (_req: Request, res: Response) => {
+    const [members, projects] = await Promise.all([
+      listVisibleTeamMembers(),
+      listProjects(),
+    ]);
+    res.json({
+      members,
+      projects,
+      storageMode: getActiveStorageMode(),
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // Admin Auth & Status
   // ---------------------------------------------------------------------------
 
-  app.get('/api/admin/status', (req: Request, res: Response) => {
-    const store = readStore();
+  app.get('/api/admin/status', async (req: Request, res: Response) => {
     const envPasscode = process.env.TEAM_ADMIN_PASSCODE?.trim();
     const envConfigured = Boolean(envPasscode);
-    const claimed = envConfigured || Boolean(store.adminPasscodeHash);
+    const savedHash = envConfigured ? null : await getAdminPasscodeHash();
+    const claimed = envConfigured || Boolean(savedHash);
     const session = getSessionFromRequest(req);
     const authenticated = Boolean(session);
     const biometricDevice = verifyBiometricDeviceToken(extractBiometricCookie(req));
@@ -102,7 +165,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/admin/claim', (req: Request, res: Response) => {
+  app.post('/api/admin/claim', async (req: Request, res: Response) => {
     const body = getBody(req);
     const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
     if (passcode.length < 4) {
@@ -111,20 +174,19 @@ async function startServer() {
     }
 
     const envPasscode = process.env.TEAM_ADMIN_PASSCODE?.trim();
-    const store = readStore();
-    if (envPasscode || store.adminPasscodeHash) {
+    const savedHash = await getAdminPasscodeHash();
+    if (envPasscode || savedHash) {
       res.status(409).json({ error: 'Admin passcode is already configured. Sign in instead.' });
       return;
     }
 
-    store.adminPasscodeHash = hashPasscode(passcode);
-    writeStore(store);
+    await saveAdminPasscodeHash(hashPasscode(passcode));
 
     const token = issueSessionToken({ role: 'admin', fullName: 'Studio Admin' });
     res.status(201).json({ token });
   });
 
-  app.post('/api/admin/login', (req: Request, res: Response) => {
+  app.post('/api/admin/login', async (req: Request, res: Response) => {
     const body = getBody(req);
     const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
     if (!passcode) {
@@ -133,13 +195,13 @@ async function startServer() {
     }
 
     const envPasscode = process.env.TEAM_ADMIN_PASSCODE?.trim();
-    const store = readStore();
+    const savedHash = envPasscode ? null : await getAdminPasscodeHash();
 
     let valid = false;
     if (envPasscode) {
       valid = timingSafeCompareText(passcode, envPasscode);
-    } else if (store.adminPasscodeHash) {
-      valid = verifyPasscodeHash(passcode, store.adminPasscodeHash);
+    } else if (savedHash) {
+      valid = verifyPasscodeHash(passcode, savedHash);
     } else {
       res.status(400).json({ error: 'Admin passcode has not been set up yet.' });
       return;
@@ -159,27 +221,25 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/team', (req: Request, res: Response) => {
+  app.get('/api/admin/team', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
-    const store = readStore();
+    const members = await listAllTeamMembers({ bypassCache: true });
     res.json({
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      members,
+      visibleMembers: members.filter((m) => m.isVisible !== false),
     });
   });
 
-  app.get('/api/admin/inquiries', (req: Request, res: Response) => {
+  app.get('/api/admin/inquiries', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
-    const store = readStore();
-    res.json({
-      inquiries: [...store.inquiries].reverse(),
-    });
+    const inquiries = await listInquiries();
+    res.json({ inquiries });
   });
 
   // ---------------------------------------------------------------------------
@@ -233,7 +293,7 @@ async function startServer() {
     res.json({ ok: true, biometricEnrolled: false });
   });
 
-  app.post('/api/admin/biometric/login', (req: Request, res: Response) => {
+  app.post('/api/admin/biometric/login', async (req: Request, res: Response) => {
     if (!verifySameOriginAndHeader(req)) {
       res.status(403).json({ error: 'Invalid request origin or missing security header.' });
       return;
@@ -250,11 +310,14 @@ async function startServer() {
     }
 
     if (device.role === 'member') {
-      const store = readStore();
-      const account = (store.teamAccounts || []).find(
+      const [accounts, members] = await Promise.all([
+        listTeamAccounts(),
+        listAllTeamMembers({ bypassCache: true }),
+      ]);
+      const account = accounts.find(
         (a) => a.id === device.accountId && a.memberId === device.memberId
       );
-      const member = store.teamMembers.find((m) => m.id === device.memberId);
+      const member = members.find((m) => m.id === device.memberId);
       if (!account || !member) {
         res.status(401).json({ error: 'Member account was not found. Sign in or create a new account.' });
         return;
@@ -294,7 +357,7 @@ async function startServer() {
   // Team Applications (Require Admin Approval Before Joining Public Team)
   // ---------------------------------------------------------------------------
 
-  const handleTeamApplicationSubmit = (req: Request, res: Response) => {
+  const handleTeamApplicationSubmit = async (req: Request, res: Response) => {
     const body = getBody(req);
     const password = typeof body.password === 'string' ? body.password : '';
 
@@ -315,13 +378,14 @@ async function startServer() {
       return;
     }
 
-    const store = readStore();
-    if (findTeamAccountByEmail(store, email)) {
+    const existingAccount = await findTeamAccountByEmailAsync(email);
+    if (existingAccount) {
       res.status(409).json({ error: 'An active team account with this email already exists. Sign in instead.' });
       return;
     }
 
-    const existingPending = (store.teamApplications || []).find(
+    const existingApps = await listTeamApplications();
+    const existingPending = existingApps.find(
       (a) => a.email.toLowerCase() === email && a.status === 'pending'
     );
     if (existingPending) {
@@ -339,8 +403,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
 
-    store.teamApplications = [newApplication, ...(store.teamApplications || [])];
-    writeStore(store);
+    await saveTeamApplicationRecord(newApplication);
 
     res.status(201).json({
       ok: true,
@@ -354,28 +417,25 @@ async function startServer() {
   app.post('/api/team-auth/signup', handleTeamApplicationSubmit);
   app.post('/api/team-applications', handleTeamApplicationSubmit);
 
-  app.get('/api/admin/applications', (req: Request, res: Response) => {
+  app.get('/api/admin/applications', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
       return;
     }
-    const store = readStore();
-    const list = (store.teamApplications || [])
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(toApplicationSummary);
+    const apps = await listTeamApplications();
+    const list = apps.map(toApplicationSummary);
     const pendingCount = list.filter((a) => a.status === 'pending').length;
     res.json({ applications: list, pendingCount });
   });
 
-  app.get('/api/admin/applications/:id/cv', (req: Request, res: Response) => {
+  app.get('/api/admin/applications/:id/cv', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
       return;
     }
     const id = String(req.params.id || '');
-    const store = readStore();
-    const application = (store.teamApplications || []).find((a) => a.id === id);
+    const apps = await listTeamApplications();
+    const application = apps.find((a) => a.id === id);
     if (!application) {
       res.status(404).json({ error: 'Application not found.' });
       return;
@@ -393,7 +453,7 @@ async function startServer() {
     res.send(parsedCv.buffer);
   });
 
-  app.post('/api/admin/applications/:id/approve', (req: Request, res: Response) => {
+  app.post('/api/admin/applications/:id/approve', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
       return;
@@ -403,14 +463,12 @@ async function startServer() {
     const adminNote =
       typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : undefined;
 
-    const store = readStore();
-    const apps = store.teamApplications || [];
-    const idx = apps.findIndex((a) => a.id === id);
-    if (idx === -1) {
+    const apps = await listTeamApplications();
+    const application = apps.find((a) => a.id === id);
+    if (!application) {
       res.status(404).json({ error: 'Application not found.' });
       return;
     }
-    const application = apps[idx];
     if (application.status === 'approved') {
       res.status(409).json({ error: 'This application has already been approved.' });
       return;
@@ -433,13 +491,17 @@ async function startServer() {
       return;
     }
 
-    store.teamMembers.push(parsedMember.member);
+    const createdMemberResult = await createTeamMemberRecord(parsedMember.member);
+    if (createdMemberResult.error) {
+      res.status(500).json({ error: createdMemberResult.error });
+      return;
+    }
 
-    if (application.passwordHash && !findTeamAccountByEmail(store, application.email)) {
-      const accountId = `acct-${crypto.randomBytes(6).toString('hex')}`;
-      store.teamAccounts = [
-        ...(store.teamAccounts || []),
-        {
+    if (application.passwordHash) {
+      const existingAcct = await findTeamAccountByEmailAsync(application.email);
+      if (!existingAcct) {
+        const accountId = `acct-${crypto.randomBytes(6).toString('hex')}`;
+        await saveTeamAccountRecord({
           id: accountId,
           email: application.email,
           passwordHash: application.passwordHash,
@@ -447,36 +509,33 @@ async function startServer() {
           fullName: parsedMember.member.fullName,
           jobTitle: parsedMember.member.jobTitle,
           createdAt: new Date().toISOString(),
-        },
-      ];
+        });
+      }
     }
 
-    apps[idx] = {
+    const approvedApp: StoredTeamApplication = {
       ...application,
       status: 'approved',
       adminNote: adminNote || application.adminNote,
       approvedMemberId: parsedMember.member.id,
       reviewedAt: new Date().toISOString(),
     };
-    store.teamApplications = apps;
-    writeStore(store);
+    await saveTeamApplicationRecord(approvedApp);
 
-    const list = apps
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(toApplicationSummary);
+    const updatedApps = await listTeamApplications();
+    const list = updatedApps.map(toApplicationSummary);
 
     res.json({
-      application: toApplicationSummary(apps[idx]),
+      application: toApplicationSummary(approvedApp),
       applications: list,
       pendingCount: list.filter((a) => a.status === 'pending').length,
-      member: parsedMember.member,
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      member: createdMemberResult.member,
+      members: createdMemberResult.members,
+      visibleMembers: createdMemberResult.visibleMembers,
     });
   });
 
-  app.post('/api/admin/applications/:id/reject', (req: Request, res: Response) => {
+  app.post('/api/admin/applications/:id/reject', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
       return;
@@ -486,59 +545,49 @@ async function startServer() {
     const adminNote =
       typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : undefined;
 
-    const store = readStore();
-    const apps = store.teamApplications || [];
-    const idx = apps.findIndex((a) => a.id === id);
-    if (idx === -1) {
+    const apps = await listTeamApplications();
+    const target = apps.find((a) => a.id === id);
+    if (!target) {
       res.status(404).json({ error: 'Application not found.' });
       return;
     }
-    if (apps[idx].status === 'approved') {
+    if (target.status === 'approved') {
       res.status(409).json({ error: 'Approved applications cannot be rejected here. Remove the member from Team Roster instead.' });
       return;
     }
 
-    apps[idx] = {
-      ...apps[idx],
+    const rejectedApp: StoredTeamApplication = {
+      ...target,
       status: 'rejected',
-      adminNote: adminNote || apps[idx].adminNote,
+      adminNote: adminNote || target.adminNote,
       reviewedAt: new Date().toISOString(),
     };
-    store.teamApplications = apps;
-    writeStore(store);
+    await saveTeamApplicationRecord(rejectedApp);
 
-    const list = apps
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(toApplicationSummary);
+    const updatedApps = await listTeamApplications();
+    const list = updatedApps.map(toApplicationSummary);
 
     res.json({
-      application: toApplicationSummary(apps[idx]),
+      application: toApplicationSummary(rejectedApp),
       applications: list,
       pendingCount: list.filter((a) => a.status === 'pending').length,
     });
   });
 
-  app.delete('/api/admin/applications/:id', (req: Request, res: Response) => {
+  app.delete('/api/admin/applications/:id', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Unauthorized. Studio Admin session required.' });
       return;
     }
     const id = String(req.params.id || '');
-    const store = readStore();
-    const existing = store.teamApplications || [];
-    const next = existing.filter((a) => a.id !== id);
-    if (next.length === existing.length) {
+    const deleted = await deleteTeamApplicationRecord(id);
+    if (!deleted) {
       res.status(404).json({ error: 'Application not found.' });
       return;
     }
-    store.teamApplications = next;
-    writeStore(store);
 
-    const list = next
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(toApplicationSummary);
+    const updatedApps = await listTeamApplications();
+    const list = updatedApps.map(toApplicationSummary);
 
     res.json({
       applications: list,
@@ -546,7 +595,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/team-auth/login', (req: Request, res: Response) => {
+  app.post('/api/team-auth/login', async (req: Request, res: Response) => {
     const body = getBody(req);
     const email = normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
@@ -556,12 +605,12 @@ async function startServer() {
       return;
     }
 
-    const store = readStore();
-    const account = findTeamAccountByEmail(store, email);
+    const account = await findTeamAccountByEmailAsync(email);
 
     if (!account) {
       verifyPasscodeHash(password, DUMMY_HASH);
-      const pendingApp = (store.teamApplications || []).find(
+      const apps = await listTeamApplications();
+      const pendingApp = apps.find(
         (a) => a.email.toLowerCase() === email && a.status === 'pending'
       );
       if (pendingApp) {
@@ -570,7 +619,7 @@ async function startServer() {
         });
         return;
       }
-      const rejectedApp = (store.teamApplications || []).find(
+      const rejectedApp = apps.find(
         (a) => a.email.toLowerCase() === email && a.status === 'rejected'
       );
       if (rejectedApp) {
@@ -593,7 +642,8 @@ async function startServer() {
       return;
     }
 
-    const member = store.teamMembers.find((m) => m.id === account.memberId);
+    const members = await listAllTeamMembers({ bypassCache: true });
+    const member = members.find((m) => m.id === account.memberId);
     if (!member) {
       res.status(403).json({
         error: 'This team member profile is no longer active. Contact Studio Admin or sign up again.',
@@ -624,7 +674,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/team-auth/me', (req: Request, res: Response) => {
+  app.get('/api/team-auth/me', async (req: Request, res: Response) => {
     const session = getSessionFromRequest(req);
     if (!session) {
       res.status(401).json({ error: 'Authentication required.' });
@@ -639,9 +689,12 @@ async function startServer() {
       return;
     }
 
-    const store = readStore();
-    const account = (store.teamAccounts || []).find((a) => a.id === session.accountId);
-    const member = store.teamMembers.find((m) => m.id === session.memberId);
+    const [accounts, members] = await Promise.all([
+      listTeamAccounts(),
+      listAllTeamMembers({ bypassCache: true }),
+    ]);
+    const account = accounts.find((a) => a.id === session.accountId);
+    const member = members.find((m) => m.id === session.memberId);
     if (!account || !member) {
       res.status(404).json({ error: 'Team member account not found.' });
       return;
@@ -660,24 +713,25 @@ async function startServer() {
     });
   });
 
-  app.put('/api/team-auth/me', (req: Request, res: Response) => {
+  app.put('/api/team-auth/me', async (req: Request, res: Response) => {
     const session = getSessionFromRequest(req);
     if (!session || session.role !== 'member' || !session.memberId) {
       res.status(401).json({ error: 'Team member authentication required.' });
       return;
     }
 
-    const store = readStore();
-    const memberIdx = store.teamMembers.findIndex((m) => m.id === session.memberId);
-    const accountIdx = (store.teamAccounts || []).findIndex((a) => a.id === session.accountId);
-    if (memberIdx === -1 || accountIdx === -1) {
+    const [accounts, members] = await Promise.all([
+      listTeamAccounts(),
+      listAllTeamMembers({ bypassCache: true }),
+    ]);
+    const existingMember = members.find((m) => m.id === session.memberId);
+    const existingAccount = accounts.find((a) => a.id === session.accountId);
+    if (!existingMember || !existingAccount) {
       res.status(404).json({ error: 'Team member profile not found.' });
       return;
     }
 
-    const existingMember = store.teamMembers[memberIdx];
     const body = getBody(req);
-
     const normalizedSkills = Array.isArray(body.skills)
       ? body.skills
       : typeof body.skills === 'string'
@@ -702,22 +756,18 @@ async function startServer() {
       return;
     }
 
-    store.teamMembers[memberIdx] = parsed.member;
-    if (store.teamAccounts && store.teamAccounts[accountIdx]) {
-      store.teamAccounts[accountIdx] = {
-        ...store.teamAccounts[accountIdx],
-        fullName: parsed.member.fullName,
-        jobTitle: parsed.member.jobTitle,
-      };
+    const result = await updateTeamMemberRecord(parsed.member);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
     }
-    writeStore(store);
 
     session.fullName = parsed.member.fullName;
     session.jobTitle = parsed.member.jobTitle;
 
     res.json({
-      member: parsed.member,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      member: result.member,
+      visibleMembers: result.visibleMembers,
     });
   });
 
@@ -725,12 +775,12 @@ async function startServer() {
   // Team Roster CRUD
   // ---------------------------------------------------------------------------
 
-  app.get('/api/team', (_req: Request, res: Response) => {
-    const store = readStore();
-    res.json({ members: getVisibleTeam(store.teamMembers) });
+  app.get('/api/team', async (_req: Request, res: Response) => {
+    const members = await listVisibleTeamMembers();
+    res.json({ members });
   });
 
-  app.post('/api/team', (req: Request, res: Response) => {
+  app.post('/api/team', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -740,17 +790,19 @@ async function startServer() {
       res.status(400).json({ error: parsed.error || 'Invalid team member data.' });
       return;
     }
-    const store = readStore();
-    store.teamMembers.push(parsed.member);
-    writeStore(store);
+    const result = await createTeamMemberRecord(parsed.member);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
     res.status(201).json({
-      member: parsed.member,
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      member: result.member,
+      members: result.members,
+      visibleMembers: result.visibleMembers,
     });
   });
 
-  app.put('/api/team/reorder', (req: Request, res: Response) => {
+  app.put('/api/team/reorder', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -759,110 +811,97 @@ async function startServer() {
     const orderedIds = Array.isArray(body.orderedIds)
       ? body.orderedIds.filter((id: unknown): id is string => typeof id === 'string')
       : [];
-    const store = readStore();
-    const byId = new Map(store.teamMembers.map((m) => [m.id, m]));
-    const reordered: StoredTeamMember[] = [];
-    for (const id of orderedIds) {
-      const found = byId.get(id);
-      if (found) {
-        reordered.push(found);
-        byId.delete(id);
-      }
+    const result = await reorderTeamMemberRecords(orderedIds);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
     }
-    for (const remaining of byId.values()) {
-      reordered.push(remaining);
-    }
-    store.teamMembers = reordered;
-    writeStore(store);
     res.json({
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      members: result.members,
+      visibleMembers: result.visibleMembers,
     });
   });
 
-  app.post('/api/team/reset', (req: Request, res: Response) => {
+  app.post('/api/team/reset', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
-    const store = readStore();
-    store.teamMembers = structuredClone(DEFAULT_TEAM_MEMBERS);
-    writeStore(store);
+    const result = await resetTeamMemberRecords(DEFAULT_TEAM_MEMBERS);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
     res.json({
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      members: result.members,
+      visibleMembers: result.visibleMembers,
     });
   });
 
-  app.put('/api/team/:id', (req: Request, res: Response) => {
+  app.put('/api/team/:id', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
     const id = String(req.params.id);
-    const store = readStore();
-    const index = store.teamMembers.findIndex((m) => m.id === id);
-    if (index === -1) {
-      res.status(404).json({ error: 'Team member not found.' });
-      return;
-    }
     const parsed = sanitizeTeamPayload(getBody(req), id);
     if (parsed.error || !parsed.member) {
       res.status(400).json({ error: parsed.error || 'Invalid team member data.' });
       return;
     }
-    store.teamMembers[index] = parsed.member;
-    if (store.teamAccounts) {
-      store.teamAccounts = store.teamAccounts.map((acc) =>
-        acc.memberId === id
-          ? { ...acc, fullName: parsed.member!.fullName, jobTitle: parsed.member!.jobTitle }
-          : acc
-      );
-    }
-    writeStore(store);
-    res.json({
-      member: parsed.member,
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
-    });
-  });
-
-  app.patch('/api/team/:id/visibility', (req: Request, res: Response) => {
-    if (!isAdminRequest(req)) {
-      res.status(401).json({ error: 'Admin authentication required.' });
-      return;
-    }
-    const id = String(req.params.id);
-    const store = readStore();
-    const member = store.teamMembers.find((m) => m.id === id);
-    if (!member) {
+    const result = await updateTeamMemberRecord(parsed.member);
+    if (result.notFound) {
       res.status(404).json({ error: 'Team member not found.' });
       return;
     }
-    const body = getBody(req);
-    member.isVisible = Boolean(body.isVisible);
-    writeStore(store);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
     res.json({
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      member: result.member,
+      members: result.members,
+      visibleMembers: result.visibleMembers,
     });
   });
 
-  app.delete('/api/team/:id', (req: Request, res: Response) => {
+  app.patch('/api/team/:id/visibility', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
     const id = String(req.params.id);
-    const store = readStore();
-    store.teamMembers = store.teamMembers.filter((m) => m.id !== id);
-    store.teamAccounts = (store.teamAccounts || []).filter((acc) => acc.memberId !== id);
-    store.biometricDevices = (store.biometricDevices || []).filter((dev) => dev.memberId !== id);
-    writeStore(store);
+    const body = getBody(req);
+    const result = await setTeamMemberVisibilityRecord(id, Boolean(body.isVisible));
+    if (result.notFound) {
+      res.status(404).json({ error: 'Team member not found.' });
+      return;
+    }
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
+    res.json({
+      members: result.members,
+      visibleMembers: result.visibleMembers,
+    });
+  });
+
+  app.delete('/api/team/:id', async (req: Request, res: Response) => {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    const id = String(req.params.id);
+    const result = await deleteTeamMemberRecord(id);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
     revokeMemberSessions(id);
     res.json({
-      members: store.teamMembers,
-      visibleMembers: getVisibleTeam(store.teamMembers),
+      members: result.members,
+      visibleMembers: result.visibleMembers,
     });
   });
 
@@ -870,12 +909,12 @@ async function startServer() {
   // Projects CRUD
   // ---------------------------------------------------------------------------
 
-  app.get('/api/projects', (_req: Request, res: Response) => {
-    const store = readStore();
-    res.json({ projects: store.projects });
+  app.get('/api/projects', async (_req: Request, res: Response) => {
+    const projects = await listProjects();
+    res.json({ projects });
   });
 
-  app.post('/api/projects', (req: Request, res: Response) => {
+  app.post('/api/projects', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
@@ -885,55 +924,62 @@ async function startServer() {
       res.status(400).json({ error: parsed.error || 'Invalid project data.' });
       return;
     }
-    const store = readStore();
-    store.projects.push(parsed.project);
-    writeStore(store);
-    res.status(201).json({ project: parsed.project, projects: store.projects });
+    const result = await createProjectRecord(parsed.project);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ project: result.project, projects: result.projects });
   });
 
-  app.post('/api/projects/reset', (req: Request, res: Response) => {
+  app.post('/api/projects/reset', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
-    const store = readStore();
-    store.projects = structuredClone(DEFAULT_PROJECTS);
-    writeStore(store);
-    res.json({ projects: store.projects });
+    const result = await resetProjectRecords(DEFAULT_PROJECTS);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
+    res.json({ projects: result.projects });
   });
 
-  app.put('/api/projects/:id', (req: Request, res: Response) => {
+  app.put('/api/projects/:id', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
     const id = String(req.params.id);
-    const store = readStore();
-    const index = store.projects.findIndex((p) => p.id === id);
-    if (index === -1) {
-      res.status(404).json({ error: 'Project not found.' });
-      return;
-    }
     const parsed = sanitizeProjectPayload(getBody(req), id);
     if (parsed.error || !parsed.project) {
       res.status(400).json({ error: parsed.error || 'Invalid project data.' });
       return;
     }
-    store.projects[index] = parsed.project;
-    writeStore(store);
-    res.json({ project: parsed.project, projects: store.projects });
+    const result = await updateProjectRecord(parsed.project);
+    if (result.notFound) {
+      res.status(404).json({ error: 'Project not found.' });
+      return;
+    }
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
+    res.json({ project: result.project, projects: result.projects });
   });
 
-  app.delete('/api/projects/:id', (req: Request, res: Response) => {
+  app.delete('/api/projects/:id', async (req: Request, res: Response) => {
     if (!isAdminRequest(req)) {
       res.status(401).json({ error: 'Admin authentication required.' });
       return;
     }
     const id = String(req.params.id);
-    const store = readStore();
-    store.projects = store.projects.filter((p) => p.id !== id);
-    writeStore(store);
-    res.json({ projects: store.projects });
+    const result = await deleteProjectRecord(id);
+    if (result.error) {
+      res.status(500).json({ error: result.error });
+      return;
+    }
+    res.json({ projects: result.projects });
   });
 
   // ---------------------------------------------------------------------------
@@ -995,9 +1041,7 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       };
 
-      const store = readStore();
-      store.inquiries.push(inquiry);
-      writeStore(store);
+      await saveInquiryRecord(inquiry);
 
       let emailSent = false;
       let emailError: string | undefined;
@@ -1076,6 +1120,25 @@ async function startServer() {
         error: err instanceof Error ? err.message : 'Unexpected server error while sending order.',
       });
     }
+  });
+
+  // Ensure unmatched or errored /api/* routes always return JSON (never SPA HTML)
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const e = err as { status?: number; type?: string; message?: string };
+    if (e?.type === 'entity.too.large' || e?.status === 413) {
+      res.status(413).json({ error: 'Request payload is too large. Reduce file sizes and try again.' });
+      return;
+    }
+    if (e instanceof SyntaxError || e?.status === 400) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
+      return;
+    }
+    const status = typeof e?.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 500;
+    res.status(status).json({ error: status === 500 ? 'Internal server error.' : e?.message || 'Request failed.' });
   });
 
   // ---------------------------------------------------------------------------

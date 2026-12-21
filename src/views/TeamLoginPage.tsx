@@ -30,6 +30,7 @@ import {
 import { buildWhatsAppUrl, STUDIO_INFO, TEAM_SPOTLIGHT_MEMBERS } from '../data/studioData';
 import type {
   AdminStatus,
+  BackendConnectionState,
   InquiryRecord,
   MemberProfileUpdatePayload,
   PageId,
@@ -104,6 +105,7 @@ const CAPABILITY_ITEMS = [
 ] as const;
 
 interface TeamLoginPageProps {
+  entryMode?: 'team' | 'admin';
   publicMembers: TeamMember[];
   adminMembers: TeamMember[];
   currentMemberProfile: TeamMember | null;
@@ -116,7 +118,9 @@ interface TeamLoginPageProps {
   adminToken: string | null;
   adminStatus: AdminStatus;
   adminApiAvailable: boolean;
-  onRefreshAdminStatus: () => void;
+  backendState: BackendConnectionState;
+  backendError: string | null;
+  onRefreshAdminStatus: (options?: { force?: boolean }) => Promise<boolean> | void;
   onClaimAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   onLoginAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   onSignupTeamMember: (
@@ -147,6 +151,7 @@ interface TeamLoginPageProps {
 }
 
 export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
+  entryMode = 'team',
   publicMembers,
   adminMembers,
   currentMemberProfile,
@@ -159,6 +164,8 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   adminToken,
   adminStatus,
   adminApiAvailable,
+  backendState,
+  backendError,
   onRefreshAdminStatus,
   onClaimAdmin,
   onLoginAdmin,
@@ -181,7 +188,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   onDownloadApplicationCv,
   onNavigate,
 }) => {
-  const [loginMode, setLoginMode] = useState<'team' | 'admin'>('team');
+  const loginMode: 'team' | 'admin' = entryMode;
   const [teamAuthMode, setTeamAuthMode] = useState<'signin' | 'signup'>('signin');
   const [authMethod, setAuthMethod] = useState<'password' | 'fingerprint'>('password');
   const [biometricBusy, setBiometricBusy] = useState(false);
@@ -192,6 +199,8 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [retryingBackend, setRetryingBackend] = useState(false);
+  const [reconnectedBanner, setReconnectedBanner] = useState(false);
   const [activeTab, setActiveTab] = useState<'roster' | 'applications' | 'orders'>('roster');
 
   const [signupName, setSignupName] = useState('');
@@ -214,6 +223,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const emailInputRef = useRef<HTMLInputElement>(null);
   const signupPhotoInputRef = useRef<HTMLInputElement>(null);
   const signupCvInputRef = useRef<HTMLInputElement>(null);
+  const reconnectedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isAuthenticated = Boolean(adminToken && adminStatus.authenticated);
   const isMemberSession = isAuthenticated && adminStatus.role === 'member';
@@ -221,18 +231,47 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const needsInitialClaim = isStudioAdminMode && !adminStatus.envConfigured && !adminStatus.claimed;
 
   useEffect(() => {
-    onRefreshAdminStatus();
+    void onRefreshAdminStatus();
   }, [onRefreshAdminStatus]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const openApply = window.sessionStorage.getItem('fsd_open_apply');
-    if (openApply === '1') {
-      window.sessionStorage.removeItem('fsd_open_apply');
-      setLoginMode('team');
-      setTeamAuthMode('signup');
-    }
+    return () => {
+      if (reconnectedTimerRef.current) {
+        clearTimeout(reconnectedTimerRef.current);
+      }
+    };
   }, []);
+
+  const handleRetryBackend = async () => {
+    if (retryingBackend) return;
+    setRetryingBackend(true);
+    setReconnectedBanner(false);
+    setAuthError('');
+    try {
+      const ok = await onRefreshAdminStatus({ force: true });
+      if (ok) {
+        setReconnectedBanner(true);
+        if (reconnectedTimerRef.current) clearTimeout(reconnectedTimerRef.current);
+        reconnectedTimerRef.current = setTimeout(() => setReconnectedBanner(false), 3500);
+      }
+    } finally {
+      setRetryingBackend(false);
+    }
+  };
+
+  useEffect(() => {
+    setAuthError('');
+    setPasscode('');
+    setConfirmPasscode('');
+    setAuthMethod('password');
+    if (entryMode === 'team' && typeof window !== 'undefined') {
+      const openApply = window.sessionStorage.getItem('fsd_open_apply');
+      if (openApply === '1') {
+        window.sessionStorage.removeItem('fsd_open_apply');
+        setTeamAuthMode('signup');
+      }
+    }
+  }, [entryMode]);
 
   const selectableMembers = publicMembers.filter((m) => m.id !== 'member-all-team-seo');
   const matchedMember = selectableMembers.find(
@@ -477,22 +516,6 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     if (signupCvInputRef.current) signupCvInputRef.current.value = '';
   };
 
-  const handleSelectStudioAdmin = () => {
-    setAuthError('');
-    setLoginMode('admin');
-    setAccountEmail(STUDIO_INFO.email);
-    passcodeInputRef.current?.focus();
-  };
-
-  const handleSelectTeamMemberMode = () => {
-    setAuthError('');
-    setLoginMode('team');
-    if (accountEmail.trim().toLowerCase() === STUDIO_INFO.email.toLowerCase()) {
-      setAccountEmail('');
-    }
-    emailInputRef.current?.focus();
-  };
-
   const handleBeforeFingerprintScan = (): boolean => {
     setAuthError('');
 
@@ -617,7 +640,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     );
   }
 
-  if (isAuthenticated) {
+  if (isAuthenticated && !isMemberSession && entryMode === 'admin') {
     return (
       <div className="bg-[#F4F6F4] text-[#101B16] min-h-[75vh] pb-20">
         <section className="bg-[#101B16] text-white border-b border-white/10">
@@ -872,7 +895,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
 
   return (
     <section
-      aria-label="FSD Web Studio Team Login"
+      aria-label={isStudioAdminMode ? 'FSD Web Studio Admin Login' : 'FSD Web Studio Team Login'}
       className="relative min-h-[calc(100vh-4rem)] overflow-hidden pt-10 lg:pt-14 pb-0 flex flex-col justify-between"
       style={{
         background: 'linear-gradient(135deg, #FCF8FF 0%, #EFE6FF 50%, #DFCAFF 100%)',
@@ -1008,54 +1031,73 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                   </div>
 
                   <div className="relative w-full pt-2">
-                    <div
-                      className={
-                        TEAM_SPOTLIGHT_MEMBERS.length === 1
-                          ? 'relative flex justify-center items-end w-full h-[240px] sm:h-[300px] lg:h-[340px] select-none'
-                          : 'relative grid grid-cols-6 items-end w-full h-[210px] sm:h-[280px] lg:h-[340px] select-none'
-                      }
-                    >
-                      {TEAM_SPOTLIGHT_MEMBERS.map((member, idx) => {
-                        const isSolo = TEAM_SPOTLIGHT_MEMBERS.length === 1;
-                        const isSelected =
-                          signupName.trim().toLowerCase() === member.name.trim().toLowerCase() ||
-                          accountEmail.trim().toLowerCase() === member.name.trim().toLowerCase();
-                        const heightClass = isSolo
-                          ? 'h-[98%]'
-                          : idx === 2 || idx === 3
-                            ? 'h-[98%]'
-                            : idx === 0 || idx === 4
-                              ? 'h-[92%]'
-                              : 'h-[88%]';
+                    {(() => {
+                      const liveStrip =
+                        selectableMembers.length > 0
+                          ? selectableMembers.slice(0, 6).map((m, i) => ({
+                              id: m.id,
+                              name: m.fullName,
+                              designation: m.jobTitle,
+                              portrait: m.photoUrl || '',
+                              zClass: i % 2 === 0 ? 'z-20' : 'z-10',
+                            }))
+                          : TEAM_SPOTLIGHT_MEMBERS;
+                      const isSolo = liveStrip.length === 1;
+                      return (
+                        <div
+                          className={
+                            isSolo
+                              ? 'relative flex justify-center items-end w-full h-[240px] sm:h-[300px] lg:h-[340px] select-none'
+                              : liveStrip.length <= 3
+                                ? 'relative flex justify-center items-end gap-2 sm:gap-4 w-full h-[220px] sm:h-[280px] lg:h-[320px] select-none'
+                                : 'relative grid grid-cols-6 items-end w-full h-[210px] sm:h-[280px] lg:h-[340px] select-none'
+                          }
+                        >
+                          {liveStrip.map((member, idx) => {
+                            const isSelected =
+                              signupName.trim().toLowerCase() === member.name.trim().toLowerCase() ||
+                              accountEmail.trim().toLowerCase() === member.name.trim().toLowerCase();
+                            const heightClass = isSolo
+                              ? 'h-[98%]'
+                              : idx === 2 || idx === 3
+                                ? 'h-[98%]'
+                                : idx === 0 || idx === 4
+                                  ? 'h-[92%]'
+                                  : 'h-[88%]';
 
-                        return (
-                          <button
-                            key={member.id}
-                            type="button"
-                            onClick={() => {
-                              setLoginMode('team');
-                              setTeamAuthMode('signup');
-                              setSignupName(member.name);
-                              setSignupRole(member.designation);
-                              setAuthError('');
-                            }}
-                            title={`Register or sign in as ${member.name}`}
-                            className={`group relative ${heightClass} ${
-                              isSolo ? 'w-[240px] sm:w-[270px]' : 'w-[132%] -ml-[16%]'
-                            } flex items-end justify-center cursor-pointer transition-transform duration-300 hover:scale-[1.03] ${member.zClass}`}
-                          >
-                            <StudioImage
-                              src={member.portrait}
-                              alt={`${member.name} — ${member.designation}`}
-                              fallbackTitle={member.name}
-                              className={`w-full h-full object-contain object-bottom drop-shadow-[0_12px_24px_rgba(46,16,101,0.22)] transition-all ${
-                                isSelected ? 'brightness-110 scale-[1.03]' : ''
-                              }`}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
+                            return (
+                              <button
+                                key={member.id}
+                                type="button"
+                                onClick={() => {
+                                  setTeamAuthMode('signup');
+                                  setSignupName(member.name);
+                                  setSignupRole(member.designation);
+                                  setAuthError('');
+                                }}
+                                title={`Register or sign in as ${member.name}`}
+                                className={`group relative ${heightClass} ${
+                                  isSolo
+                                    ? 'w-[240px] sm:w-[270px]'
+                                    : liveStrip.length <= 3
+                                      ? 'w-[140px] sm:w-[190px]'
+                                      : 'w-[132%] -ml-[16%]'
+                                } flex items-end justify-center cursor-pointer transition-transform duration-300 hover:scale-[1.03] ${member.zClass}`}
+                              >
+                                <StudioImage
+                                  src={member.portrait}
+                                  alt={`${member.name} — ${member.designation}`}
+                                  fallbackTitle={member.name}
+                                  className={`w-full h-full object-contain object-bottom drop-shadow-[0_12px_24px_rgba(46,16,101,0.22)] transition-all ${
+                                    isSelected ? 'brightness-110 scale-[1.03]' : ''
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
 
                     <div className="relative z-40 -mx-4 sm:-mx-2 rounded-t-2xl bg-gradient-to-r from-[#2E1065] via-[#3B0764] to-[#1E0A45] px-5 py-3.5 text-center border-t border-white/15 shadow-[0_-12px_36px_rgba(46,16,101,0.28)]">
                       <p className="font-display font-extrabold text-xs sm:text-base tracking-[0.28em] text-white uppercase">
@@ -1204,23 +1246,42 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                 </div>
               )}
 
-              {!adminApiAvailable && (
-                <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2.5">
+              {backendState === 'checking' && !adminApiAvailable ? (
+                <div className="mt-4 p-3.5 rounded-xl bg-[#F5F3FF] border border-[#5B21B6]/20 text-xs text-[#4C1D95] flex items-center gap-2.5">
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>Checking Team Login backend connection...</span>
+                </div>
+              ) : (backendState === 'error' || !adminApiAvailable) ? (
+                <div
+                  role="alert"
+                  className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2.5"
+                >
                   <div className="flex items-start gap-2 min-w-0 flex-1">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
                     <span>
-                      Connecting to Team Login backend. Wait a moment or click Retry.
+                      {backendError ||
+                        'Unable to reach the Team Login backend. Wait a moment or click Retry.'}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => onRefreshAdminStatus()}
-                    className="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-800 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                    disabled={retryingBackend}
+                    onClick={() => void handleRetryBackend()}
+                    className="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-800 disabled:opacity-60 text-white text-[11px] font-bold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    Retry
+                    {retryingBackend && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />}
+                    <span>{retryingBackend ? 'Connecting...' : 'Retry'}</span>
                   </button>
                 </div>
-              )}
+              ) : reconnectedBanner ? (
+                <div
+                  role="status"
+                  className="mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2"
+                >
+                  <Check className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                  <span>Connected to Team Login backend. You can sign in now.</span>
+                </div>
+              ) : null}
 
               {!isStudioAdminMode && teamAuthMode === 'signup' ? (
                 applicationSubmittedMsg ? (
@@ -1307,7 +1368,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                               setSignupRole(e.target.value);
                               if (authError) setAuthError('');
                             }}
-                            placeholder="Applying For (e.g. Developer) *"
+                            placeholder="Role / Position *"
                             className="w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
                           />
                         </div>
@@ -1504,7 +1565,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                               if (authError) setAuthError('');
                             }}
                             autoComplete="new-password"
-                            placeholder="Password (8+ chars) *"
+                            placeholder="Password (8+) *"
                             className="w-full h-10 pl-9 pr-9 text-xs sm:text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
                           />
                           <button
@@ -1729,7 +1790,10 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                         list={isStudioAdminMode ? 'fsd-team-accounts' : undefined}
                         type="email"
                         value={accountEmail}
-                        onChange={(e) => setAccountEmail(e.target.value)}
+                        onChange={(e) => {
+                          setAccountEmail(e.target.value);
+                          if (authError) setAuthError('');
+                        }}
                         autoComplete="username"
                         placeholder={
                           isStudioAdminMode ? 'Studio Admin email address' : 'Enter your registered email'
@@ -1753,7 +1817,10 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                         id="team-login-password"
                         type={showPasscode ? 'text' : 'password'}
                         value={passcode}
-                        onChange={(e) => setPasscode(e.target.value)}
+                        onChange={(e) => {
+                          setPasscode(e.target.value);
+                          if (authError) setAuthError('');
+                        }}
                         autoComplete={needsInitialClaim ? 'new-password' : 'current-password'}
                         placeholder={needsInitialClaim ? 'Create password (8+ chars)' : 'Enter your password'}
                         className="w-full h-11 pl-10 pr-11 text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
@@ -1787,7 +1854,10 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                           id="team-login-confirm-password"
                           type={showPasscode ? 'text' : 'password'}
                           value={confirmPasscode}
-                          onChange={(e) => setConfirmPasscode(e.target.value)}
+                          onChange={(e) => {
+                            setConfirmPasscode(e.target.value);
+                            if (authError) setAuthError('');
+                          }}
                           autoComplete="new-password"
                           placeholder="Confirm password"
                           className="w-full h-11 pl-10 pr-4 text-sm rounded-xl bg-[#FAFAFC] text-[#111827] placeholder:text-[#9CA3AF] border border-[#E5E7EB] focus:border-[#5B21B6] focus:bg-white focus:outline-none transition-all"
@@ -1876,49 +1946,16 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                 </form>
               )}
 
-              <datalist id="fsd-team-accounts">
-                <option value={STUDIO_INFO.email}>Studio Admin Account</option>
-              </datalist>
+              {isStudioAdminMode && (
+                <datalist id="fsd-team-accounts">
+                  <option value={STUDIO_INFO.email}>Studio Admin Account</option>
+                </datalist>
+              )}
               <datalist id="fsd-team-roles">
                 {ROLE_SUGGESTIONS.map((role) => (
                   <option key={role} value={role} />
                 ))}
               </datalist>
-
-              <div className="flex items-center gap-3 my-4">
-                <span className="h-px flex-1 bg-[#E5E7EB]" />
-                <span className="text-[11px] font-medium text-[#6B7280]">or continue with</span>
-                <span className="h-px flex-1 bg-[#E5E7EB]" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={handleSelectStudioAdmin}
-                  aria-pressed={isStudioAdminMode}
-                  className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-                    isStudioAdminMode
-                      ? 'bg-[#F5F3FF] border-[#5B21B6] text-[#5B21B6]'
-                      : 'bg-white hover:bg-[#FAF8FF] border-[#E5E7EB] hover:border-[#5B21B6]/35 text-[#1F2937]'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#5B21B6]" aria-hidden="true" />
-                  <span>Studio Admin</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSelectTeamMemberMode}
-                  aria-pressed={!isStudioAdminMode}
-                  className={`h-10 px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-                    !isStudioAdminMode
-                      ? 'bg-[#F5F3FF] border-[#5B21B6] text-[#5B21B6]'
-                      : 'bg-white hover:bg-[#FAF8FF] border-[#E5E7EB] hover:border-[#5B21B6]/35 text-[#1F2937]'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 text-[#5B21B6]" aria-hidden="true" />
-                  <span>Team Member</span>
-                </button>
-              </div>
 
               <div className="mt-5 py-2.5 px-4 rounded-xl bg-[#F5F3FF] border border-[#5B21B6]/15 flex items-center justify-center gap-2 text-xs font-semibold text-[#4C1D95]">
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />

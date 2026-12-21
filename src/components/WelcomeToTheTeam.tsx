@@ -2,6 +2,7 @@ import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowUpRight } from 'lucide-react';
 import { STUDIO_INFO, TEAM_SPOTLIGHT_MEMBERS } from '../data/studioData';
+import type { TeamMember, TeamSpotlightItem } from '../types';
 import { AnimatedText, STUDIO_EASE, StudioImage, useSupportsHover } from './MotionPrimitives';
 
 const PHOTO_RADIAL_MASK: React.CSSProperties = {
@@ -16,9 +17,50 @@ const CUTOUT_LINEAR_MASK: React.CSSProperties = {
   maskImage: 'linear-gradient(to bottom, rgba(0,0,0,1) 85%, rgba(0,0,0,0.95) 95%, rgba(0,0,0,1) 100%)',
 };
 
-export const WelcomeToTheTeam: React.FC = () => {
+interface WelcomeToTheTeamProps {
+  members?: TeamMember[];
+}
+
+export const WelcomeToTheTeam: React.FC<WelcomeToTheTeamProps> = ({ members }) => {
   const reduced = useReducedMotion();
   const supportsHover = useSupportsHover();
+
+  const spotlightItems: TeamSpotlightItem[] =
+    members && members.length > 0
+      ? members.map((member, idx) => {
+          const isCutout = Boolean(
+            member.photoUrl &&
+              (member.photoUrl.includes('team_portrait_mushahid') || member.id === 'member-mushahid-hussain')
+          );
+          return {
+            id: member.id,
+            name: member.fullName,
+            designation: member.jobTitle,
+            portrait: member.photoUrl || '',
+            portfolioUrl: member.portfolioUrl,
+            isTransparentCutout: isCutout,
+            zClass: idx % 2 === 0 ? 'z-20' : 'z-10',
+            scaleClass: 'scale-100',
+          };
+        })
+      : members && members.length === 0
+        ? []
+        : TEAM_SPOTLIGHT_MEMBERS;
+
+  if (spotlightItems.length === 0) {
+    return null;
+  }
+
+  const gridClass =
+    spotlightItems.length === 1
+      ? 'relative flex justify-center items-stretch pt-2 w-full'
+      : spotlightItems.length === 2
+        ? 'relative grid grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto items-stretch pt-2 w-full gap-4'
+        : spotlightItems.length === 3
+          ? 'relative grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 max-w-5xl mx-auto items-stretch pt-2 w-full gap-2'
+          : spotlightItems.length === 4
+            ? 'relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-6xl mx-auto items-stretch pt-2 w-full'
+            : 'relative grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 items-stretch pt-2 w-full';
 
   return (
     <section
@@ -84,16 +126,10 @@ export const WelcomeToTheTeam: React.FC = () => {
           </h2>
         </div>
 
-        <div
-          className={
-            TEAM_SPOTLIGHT_MEMBERS.length === 1
-              ? 'relative flex justify-center items-stretch pt-2 w-full'
-              : 'relative grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 items-stretch pt-2 w-full'
-          }
-        >
-          {TEAM_SPOTLIGHT_MEMBERS.map((member, idx) => {
-            const hasDivider = idx < TEAM_SPOTLIGHT_MEMBERS.length - 1;
-            const isSolo = TEAM_SPOTLIGHT_MEMBERS.length === 1;
+        <div className={gridClass}>
+          {spotlightItems.map((member, idx) => {
+            const hasDivider = idx < spotlightItems.length - 1;
+            const isSolo = spotlightItems.length === 1;
             return (
               <div
                 key={member.id}

@@ -2,9 +2,42 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 let serverClient: SupabaseClient | null = null;
 let serverAdminClient: SupabaseClient | null = null;
+let lastInitError: string | null = null;
+
+const REQUIRED_TABLES = [
+  'projects',
+  'team_members',
+  'team_accounts',
+  'team_applications',
+  'biometric_devices',
+  'inquiries',
+  'studio_settings',
+] as const;
+
+export interface SupabaseDiagnostics {
+  configured: boolean;
+  urlValid: boolean;
+  hasPublishableKey: boolean;
+  hasServiceRoleKey: boolean;
+  reachable: boolean;
+  missingTables: string[];
+  initError?: string;
+  checkedAt: string;
+}
+
+let cachedDiagnostics: { expiresAt: number; data: SupabaseDiagnostics } | null = null;
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 function getSupabaseUrl(): string {
-  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
 }
 
 function getSupabasePublishableKey(): string {
@@ -17,11 +50,16 @@ function getSupabaseServiceRoleKey(): string {
 
 export function isSupabaseServerConfigured(): boolean {
   const url = getSupabaseUrl();
-  return Boolean(url && (getSupabaseServiceRoleKey() || getSupabasePublishableKey()));
+  return Boolean(url && isValidHttpUrl(url) && (getSupabaseServiceRoleKey() || getSupabasePublishableKey()));
 }
 
 export function hasSupabaseAdminKey(): boolean {
-  return Boolean(getSupabaseUrl() && getSupabaseServiceRoleKey());
+  const url = getSupabaseUrl();
+  return Boolean(url && isValidHttpUrl(url) && getSupabaseServiceRoleKey());
+}
+
+export function getSupabaseServerInitError(): string | null {
+  return lastInitError;
 }
 
 /**
@@ -35,22 +73,104 @@ export function getSupabaseServerClient(): SupabaseClient | null {
   const publishableKey = getSupabasePublishableKey();
 
   if (!url) return null;
+  if (!isValidHttpUrl(url)) {
+    lastInitError = 'SUPABASE_URL is not a valid http/https URL.';
+    return null;
+  }
 
-  if (serviceKey) {
-    if (!serverAdminClient) {
-      serverAdminClient = createClient(url, serviceKey, {
+  try {
+    if (serviceKey) {
+      if (!serverAdminClient) {
+        serverAdminClient = createClient(url, serviceKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+      }
+      lastInitError = null;
+      return serverAdminClient;
+    }
+
+    if (!publishableKey) return null;
+
+    if (!serverClient) {
+      serverClient = createClient(url, publishableKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
     }
-    return serverAdminClient;
+    lastInitError = null;
+    return serverClient;
+  } catch (err) {
+    lastInitError = err instanceof Error ? err.message : 'Failed to initialize Supabase server client.';
+    return null;
+  }
+}
+
+export async function checkSupabaseDiagnostics(force = false): Promise<SupabaseDiagnostics> {
+  const now = Date.now();
+  if (!force && cachedDiagnostics && cachedDiagnostics.expiresAt > now) {
+    return cachedDiagnostics.data;
   }
 
-  if (!publishableKey) return null;
+  const url = getSupabaseUrl();
+  const urlValid = Boolean(url && isValidHttpUrl(url));
+  const hasPublishableKey = Boolean(getSupabasePublishableKey());
+  const hasServiceRoleKey = Boolean(getSupabaseServiceRoleKey());
+  const activeKey = getSupabaseServiceRoleKey() || getSupabasePublishableKey();
+  const configured = Boolean(urlValid && activeKey);
 
-  if (!serverClient) {
-    serverClient = createClient(url, publishableKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+  if (!configured) {
+    const data: SupabaseDiagnostics = {
+      configured: false,
+      urlValid,
+      hasPublishableKey,
+      hasServiceRoleKey,
+      reachable: false,
+      missingTables: [],
+      initError: url && !urlValid ? 'SUPABASE_URL is invalid.' : undefined,
+      checkedAt: new Date(now).toISOString(),
+    };
+    cachedDiagnostics = { expiresAt: now + 30_000, data };
+    return data;
   }
-  return serverClient;
+
+  const missingTables: string[] = [];
+  let reachable = false;
+  let initError: string | undefined = lastInitError || undefined;
+
+  try {
+    const results = await Promise.all(
+      REQUIRED_TABLES.map(async (table) => {
+        const res = await fetch(`${url}/rest/v1/${table}?select=*&limit=0`, {
+          headers: {
+            apikey: activeKey,
+            Authorization: `Bearer ${activeKey}`,
+          },
+          signal: AbortSignal.timeout(4000),
+        });
+        return { table, status: res.status };
+      })
+    );
+
+    reachable = true;
+    for (const item of results) {
+      if (item.status === 404) {
+        missingTables.push(item.table);
+      }
+    }
+  } catch (err) {
+    reachable = false;
+    initError = err instanceof Error ? err.message : 'Could not reach Supabase endpoint.';
+  }
+
+  const data: SupabaseDiagnostics = {
+    configured,
+    urlValid,
+    hasPublishableKey,
+    hasServiceRoleKey,
+    reachable,
+    missingTables,
+    initError,
+    checkedAt: new Date(now).toISOString(),
+  };
+  cachedDiagnostics = { expiresAt: now + 30_000, data };
+  return data;
 }

@@ -75,6 +75,7 @@ export const TeamLoginScreen: React.FC = () => {
   const studio = useStudio();
   return (
     <TeamLoginPage
+      entryMode="team"
       publicMembers={studio.teamMembers}
       adminMembers={studio.adminMembers}
       currentMemberProfile={studio.currentMemberProfile}
@@ -87,6 +88,52 @@ export const TeamLoginScreen: React.FC = () => {
       adminToken={studio.adminToken}
       adminStatus={studio.adminStatus}
       adminApiAvailable={studio.adminApiAvailable}
+      backendState={studio.backendState}
+      backendError={studio.backendError}
+      onRefreshAdminStatus={studio.refreshAdminStatus}
+      onClaimAdmin={studio.claimAdmin}
+      onLoginAdmin={studio.loginAdmin}
+      onSignupTeamMember={studio.signupTeamMember}
+      onLoginTeamMember={studio.loginTeamMember}
+      onUpdateOwnProfile={studio.updateOwnMemberProfile}
+      onLoginWithBiometric={studio.loginWithBiometric}
+      onEnrollBiometric={studio.enrollBiometric}
+      onRevokeBiometric={studio.revokeBiometric}
+      onLogoutAdmin={studio.logoutAdmin}
+      onAddMember={studio.addTeamMember}
+      onUpdateMember={studio.updateTeamMember}
+      onDeleteMember={studio.deleteTeamMember}
+      onToggleVisibility={studio.toggleTeamVisibility}
+      onReorderMembers={studio.reorderTeam}
+      onResetDefault={studio.resetTeam}
+      onApproveApplication={studio.approveApplication}
+      onRejectApplication={studio.rejectApplication}
+      onDeleteApplication={studio.deleteApplication}
+      onDownloadApplicationCv={studio.downloadApplicationCv}
+      onNavigate={studio.navigate}
+    />
+  );
+};
+
+export const AdminScreen: React.FC = () => {
+  const studio = useStudio();
+  return (
+    <TeamLoginPage
+      entryMode="admin"
+      publicMembers={studio.teamMembers}
+      adminMembers={studio.adminMembers}
+      currentMemberProfile={studio.currentMemberProfile}
+      isLoadingAdminMembers={studio.isLoadingAdminMembers}
+      adminInquiries={studio.adminInquiries}
+      isLoadingInquiries={studio.isLoadingInquiries}
+      adminApplications={studio.adminApplications}
+      isLoadingApplications={studio.isLoadingApplications}
+      pendingApplicationsCount={studio.pendingApplicationsCount}
+      adminToken={studio.adminToken}
+      adminStatus={studio.adminStatus}
+      adminApiAvailable={studio.adminApiAvailable}
+      backendState={studio.backendState}
+      backendError={studio.backendError}
       onRefreshAdminStatus={studio.refreshAdminStatus}
       onClaimAdmin={studio.claimAdmin}
       onLoginAdmin={studio.loginAdmin}

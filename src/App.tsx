@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AboutScreen,
+  AdminScreen,
   ContactScreen,
   HomeScreen,
   ProjectsScreen,
@@ -20,6 +21,8 @@ const ActiveRouteView: React.FC = () => {
       return <TeamScreen />;
     case 'team-login':
       return <TeamLoginScreen />;
+    case 'admin':
+      return <AdminScreen />;
     case 'services':
       return <ServicesScreen />;
     case 'projects':

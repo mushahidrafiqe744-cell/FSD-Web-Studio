@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { BackToTopButton } from '@/components/BackToTopButton';
 import { CustomCursor } from '@/components/CustomCursor';
@@ -14,6 +14,7 @@ import { DEFAULT_PROJECTS, DEFAULT_TEAM_MEMBERS } from '@/data/studioData';
 import { useRegisterServiceWorker } from '@/hooks/usePWAInstall';
 import type {
   AdminStatus,
+  BackendConnectionState,
   InquiryRecord,
   MemberProfileUpdatePayload,
   PageId,
@@ -28,6 +29,7 @@ const PAGE_ROUTES: Record<PageId, string> = {
   about: '/about',
   team: '/team',
   'team-login': '/team-login',
+  admin: '/admin',
   services: '/services',
   projects: '/projects',
   contact: '/contact',
@@ -38,19 +40,23 @@ const PAGE_TITLES: Record<PageId, string> = {
   about: 'About | FSD Web Studio',
   team: 'Our Team | FSD Web Studio',
   'team-login': 'Team Login | FSD Web Studio',
+  admin: 'Studio Admin | FSD Web Studio',
   services: 'Services | FSD Web Studio',
   projects: 'Projects | FSD Web Studio',
   contact: 'Contact | FSD Web Studio',
 };
 
 function pathnameToPage(pathname: string | null): PageId {
-  switch (pathname) {
+  const normalized = (pathname || '/').replace(/\/+$/, '') || '/';
+  switch (normalized) {
     case '/about':
       return 'about';
     case '/team':
       return 'team';
     case '/team-login':
       return 'team-login';
+    case '/admin':
+      return 'admin';
     case '/services':
       return 'services';
     case '/projects':
@@ -81,9 +87,11 @@ interface StudioContextValue {
   isLoadingApplications: boolean;
   pendingApplicationsCount: number;
   adminApiAvailable: boolean;
+  backendState: BackendConnectionState;
+  backendError: string | null;
   navigate: (page: PageId, preselectedService?: string) => void;
   openProject: (project: ProjectItem, initialTab?: 'details' | 'live') => void;
-  refreshAdminStatus: () => Promise<void>;
+  refreshAdminStatus: (options?: { force?: boolean }) => Promise<boolean>;
   claimAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   loginAdmin: (passcode: string) => Promise<{ ok: boolean; token?: string; error?: string }>;
   signupTeamMember: (
@@ -169,9 +177,23 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [adminApplications, setAdminApplications] = useState<TeamApplicationSummary[]>([]);
   const [isLoadingApplications, setIsLoadingApplications] = useState(false);
   const [adminApiAvailable, setAdminApiAvailable] = useState(true);
+  const [backendState, setBackendState] = useState<BackendConnectionState>('checking');
+  const [backendError, setBackendError] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
+  const statusInFlightRef = useRef<Promise<boolean> | null>(null);
+  const lastStatusFetchRef = useRef<number>(0);
+  const adminTokenRef = useRef<string | null>(null);
+  const adminApiAvailableRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    adminTokenRef.current = adminToken;
+  }, [adminToken]);
+
+  useEffect(() => {
+    adminApiAvailableRef.current = adminApiAvailable;
+  }, [adminApiAvailable]);
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '') as PageId;
@@ -185,7 +207,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     let cancelled = false;
     setIsLoadingTeam(true);
-    fetch('/api/team')
+    setIsLoadingProjects(true);
+    fetch('/api/bootstrap', { cache: 'no-store' })
       .then((res) => {
         const ct = res.headers.get('content-type') || '';
         if (!res.ok || !ct.includes('application/json')) {
@@ -194,38 +217,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return res.json();
       })
       .then((data) => {
-        if (!cancelled && Array.isArray(data.members) && data.members.length > 0) {
+        if (cancelled) return;
+        if (Array.isArray(data.members)) {
           setTeamMembers(data.members);
         }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsLoadingTeam(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoadingProjects(true);
-    fetch('/api/projects')
-      .then((res) => {
-        const ct = res.headers.get('content-type') || '';
-        if (!res.ok || !ct.includes('application/json')) {
-          return Promise.reject(new Error('Non-JSON response'));
-        }
-        return res.json();
-      })
-      .then((data) => {
-        if (!cancelled && Array.isArray(data.projects) && data.projects.length > 0) {
+        if (Array.isArray(data.projects)) {
           setProjects(data.projects);
         }
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setIsLoadingProjects(false);
+        if (!cancelled) {
+          setIsLoadingTeam(false);
+          setIsLoadingProjects(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -310,86 +315,136 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  const refreshAdminStatus = useCallback(async () => {
-    const headers: Record<string, string> = {};
-    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
-
-    const maxAttempts = 3;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        const res = await fetch('/api/admin/status', {
-          headers,
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-        const ct = res.headers.get('content-type') || '';
-        if (!res.ok || !ct.includes('application/json')) {
-          if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, attempt * 350));
-            continue;
-          }
-          setAdminApiAvailable(false);
-          return;
-        }
-        setAdminApiAvailable(true);
-        const data: AdminStatus = await res.json();
-        setAdminStatus(data);
-        if (data.authenticated && adminToken) {
-          if (data.role === 'member') {
-            await fetchOwnMemberProfile(adminToken);
-          } else {
-            await Promise.all([
-              fetchAdminTeam(adminToken),
-              fetchAdminInquiries(adminToken),
-              fetchAdminApplications(adminToken),
-            ]);
-          }
-        } else if (!data.authenticated && adminToken) {
-          setAdminToken(null);
-          setCurrentMemberProfile(null);
-          setAdminInquiries([]);
-          setAdminApplications([]);
-        }
-        return;
-      } catch {
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, attempt * 350));
-          continue;
-        }
-        setAdminApiAvailable(false);
+  const refreshAdminStatus = useCallback(
+    async (options?: { force?: boolean }): Promise<boolean> => {
+      const force = Boolean(options?.force);
+      const now = Date.now();
+      if (statusInFlightRef.current) {
+        return statusInFlightRef.current;
       }
-    }
-  }, [adminToken, fetchAdminApplications, fetchAdminInquiries, fetchAdminTeam, fetchOwnMemberProfile]);
+      if (!force && lastStatusFetchRef.current > 0 && now - lastStatusFetchRef.current < 5000) {
+        return adminApiAvailableRef.current;
+      }
 
-  useEffect(() => {
-    const handleReconnect = () => {
-      void refreshAdminStatus();
-    };
-    window.addEventListener('online', handleReconnect);
-    window.addEventListener('focus', handleReconnect);
-    return () => {
-      window.removeEventListener('online', handleReconnect);
-      window.removeEventListener('focus', handleReconnect);
-    };
-  }, [refreshAdminStatus]);
+      const activeToken = adminTokenRef.current;
+      const headers: Record<string, string> = {};
+      if (activeToken) headers.Authorization = `Bearer ${activeToken}`;
+
+      const task = (async (): Promise<boolean> => {
+        lastStatusFetchRef.current = Date.now();
+        setBackendState('checking');
+        if (force) setBackendError(null);
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10_000);
+
+        try {
+          const res = await fetch('/api/admin/status', {
+            headers,
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: controller.signal,
+          });
+
+          if (res.status === 429) {
+            setAdminApiAvailable(false);
+            setBackendState('error');
+            setBackendError('Server rate limit reached (HTTP 429). Wait a few seconds and click Retry.');
+            return false;
+          }
+
+          const ct = res.headers.get('content-type') || '';
+          if (!ct.includes('application/json')) {
+            setAdminApiAvailable(false);
+            setBackendState('error');
+            setBackendError(
+              `Unexpected non-JSON response from Team Login backend (HTTP ${res.status}). Click Retry.`
+            );
+            return false;
+          }
+
+          const data = await res.json();
+          if (!res.ok) {
+            setAdminApiAvailable(false);
+            setBackendState('error');
+            setBackendError(
+              (typeof data?.error === 'string' && data.error) ||
+                `Team Login backend returned an error (HTTP ${res.status}). Click Retry.`
+            );
+            return false;
+          }
+
+          setAdminApiAvailable(true);
+          setBackendState('connected');
+          setBackendError(null);
+          setAdminStatus(data as AdminStatus);
+
+          if (data.authenticated && activeToken) {
+            if (data.role === 'member') {
+              await fetchOwnMemberProfile(activeToken);
+            } else {
+              await Promise.all([
+                fetchAdminTeam(activeToken),
+                fetchAdminInquiries(activeToken),
+                fetchAdminApplications(activeToken),
+              ]);
+            }
+          } else if (!data.authenticated && activeToken) {
+            setAdminToken(null);
+            setCurrentMemberProfile(null);
+            setAdminInquiries([]);
+            setAdminApplications([]);
+          }
+          return true;
+        } catch (err) {
+          setAdminApiAvailable(false);
+          setBackendState('error');
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setBackendError('Connection to Team Login backend timed out. Click Retry to reconnect.');
+          } else {
+            setBackendError(
+              'Unable to reach the Team Login backend. Check that the server is running and click Retry.'
+            );
+          }
+          return false;
+        } finally {
+          clearTimeout(timeoutId);
+          statusInFlightRef.current = null;
+        }
+      })();
+
+      statusInFlightRef.current = task;
+      return task;
+    },
+    [fetchAdminApplications, fetchAdminInquiries, fetchAdminTeam, fetchOwnMemberProfile]
+  );
+
+  const markBackendConnected = useCallback(() => {
+    setAdminApiAvailable(true);
+    setBackendState('connected');
+    setBackendError(null);
+  }, []);
 
   const claimAdmin = async (passcode: string): Promise<{ ok: boolean; token?: string; error?: string }> => {
     try {
       const res = await fetch('/api/admin/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ passcode }),
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         setAdminApiAvailable(false);
-        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+        setBackendState('error');
+        setBackendError('Received a non-JSON response from Team Login backend. Click Retry.');
+        return { ok: false, error: 'Team backend API returned an unexpected response.' };
       }
+      markBackendConnected();
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Could not claim admin passcode.' };
       }
-      setAdminApiAvailable(true);
       setCurrentMemberProfile(null);
       setAdminToken(data.token);
       setAdminStatus((prev) => ({
@@ -407,7 +462,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ]);
       return { ok: true, token: data.token };
     } catch {
-      return { ok: false, error: 'Network error while claiming admin access.' };
+      return { ok: false, error: 'Network error while claiming admin access. Please try again.' };
     }
   };
 
@@ -416,18 +471,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ passcode }),
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         setAdminApiAvailable(false);
-        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+        setBackendState('error');
+        setBackendError('Received a non-JSON response from Team Login backend. Click Retry.');
+        return { ok: false, error: 'Team backend API returned an unexpected response.' };
       }
+      markBackendConnected();
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Invalid admin passcode.' };
       }
-      setAdminApiAvailable(true);
       setCurrentMemberProfile(null);
       setAdminToken(data.token);
       setAdminStatus((prev) => ({
@@ -444,7 +502,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ]);
       return { ok: true, token: data.token };
     } catch {
-      return { ok: false, error: 'Network error while verifying passcode.' };
+      return { ok: false, error: 'Network error while verifying passcode. Please try again.' };
     }
   };
 
@@ -458,18 +516,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Content-Type': 'application/json',
           'X-Requested-With': 'FSD-Web-Studio',
         },
+        credentials: 'same-origin',
         body: JSON.stringify(payload),
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         setAdminApiAvailable(false);
-        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+        setBackendState('error');
+        setBackendError('Received a non-JSON response from Team Login backend. Click Retry.');
+        return { ok: false, error: 'Team backend API returned an unexpected response.' };
       }
+      markBackendConnected();
       const data = await res.json();
       if (!res.ok) {
         return { ok: false, error: data.error || 'Could not submit your application.' };
       }
-      setAdminApiAvailable(true);
       return {
         ok: true,
         pendingApproval: true,
@@ -478,7 +539,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Application submitted! Studio Admin will review your CV, photo, and details before adding you to the team.',
       };
     } catch {
-      return { ok: false, error: 'Network error while submitting your application.' };
+      return { ok: false, error: 'Network error while submitting your application. Please try again.' };
     }
   };
 
@@ -588,18 +649,21 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const res = await fetch('/api/team-auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ email, password }),
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         setAdminApiAvailable(false);
-        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+        setBackendState('error');
+        setBackendError('Received a non-JSON response from Team Login backend. Click Retry.');
+        return { ok: false, error: 'Team backend API returned an unexpected response.' };
       }
+      markBackendConnected();
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Invalid email or password.' };
       }
-      setAdminApiAvailable(true);
       setAdminToken(data.token);
       setAdminInquiries([]);
       if (data.member) {
@@ -614,7 +678,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
       return { ok: true, token: data.token, member: data.member };
     } catch {
-      return { ok: false, error: 'Network error while signing in.' };
+      return { ok: false, error: 'Network error while signing in. Please try again.' };
     }
   };
 
@@ -672,6 +736,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Content-Type': 'application/json',
           Authorization: `Bearer ${activeToken}`,
         },
+        credentials: 'same-origin',
         body: JSON.stringify({ accountLabel }),
       });
       const data = await res.json().catch(() => ({}));
@@ -691,6 +756,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const res = await fetch('/api/admin/biometric/enroll', {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
+        credentials: 'same-origin',
       });
       if (!res.ok) {
         return { ok: false, error: 'Could not disable fingerprint login.' };
@@ -715,17 +781,20 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Content-Type': 'application/json',
           'X-Requested-With': 'FSD-Web-Studio',
         },
+        credentials: 'same-origin',
       });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         setAdminApiAvailable(false);
-        return { ok: false, error: 'Team backend API is unavailable in static mode.' };
+        setBackendState('error');
+        setBackendError('Received a non-JSON response from Team Login backend. Click Retry.');
+        return { ok: false, error: 'Team backend API returned an unexpected response.' };
       }
+      markBackendConnected();
       const data = await res.json();
       if (!res.ok || !data.token) {
         return { ok: false, error: data.error || 'Fingerprint not enrolled yet.' };
       }
-      setAdminApiAvailable(true);
       setAdminToken(data.token);
       const sessionRole: 'admin' | 'member' = data.role === 'member' ? 'member' : 'admin';
       setAdminStatus((prev) => ({
@@ -769,6 +838,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await fetch('/api/admin/logout', {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
+          credentials: 'same-origin',
         });
       } catch {
         // ignore
@@ -900,6 +970,8 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isLoadingApplications,
         pendingApplicationsCount: adminApplications.filter((a) => a.status === 'pending').length,
         adminApiAvailable,
+        backendState,
+        backendError,
         navigate,
         openProject,
         refreshAdminStatus,
@@ -955,7 +1027,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
           <Footer onNavigate={navigate} />
           <BackToTopButton />
-          <WhatsAppFloatingButton />
+          {currentPage !== 'team-login' && currentPage !== 'admin' && <WhatsAppFloatingButton />}
           <OfflineIndicator />
 
           <ProjectModal
