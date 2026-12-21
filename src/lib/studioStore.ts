@@ -400,20 +400,56 @@ export const DEFAULT_TEAM_MEMBERS: StoredTeamMember[] = [
   },
 ];
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.VERCEL === '1' ? path.resolve('/tmp', '.data') : path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.join(DATA_DIR, 'studio-store.json');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 
 declare global {
   var __fsdRoleSessions: Map<string, SessionInfo> | undefined;
+  var __fsdRevokedTokens: Set<string> | undefined;
+  var __fsdRevokedMembers: Map<string, number> | undefined;
+  var __fsdMemoryStore: StudioStore | undefined;
+  var __fsdEphemeralSessionSecret: string | undefined;
 }
 
 const activeSessions = globalThis.__fsdRoleSessions ?? new Map<string, SessionInfo>();
 globalThis.__fsdRoleSessions = activeSessions;
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+const revokedTokens = globalThis.__fsdRevokedTokens ?? new Set<string>();
+globalThis.__fsdRevokedTokens = revokedTokens;
+
+const revokedMembers = globalThis.__fsdRevokedMembers ?? new Map<string, number>();
+globalThis.__fsdRevokedMembers = revokedMembers;
+
+function getSessionSigningSecret(): string {
+  const envSecret =
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.TEAM_ADMIN_PASSCODE?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (envSecret) {
+    return crypto.createHash('sha256').update(`fsd-session:${envSecret}`).digest('hex');
+  }
+  if (!globalThis.__fsdEphemeralSessionSecret) {
+    globalThis.__fsdEphemeralSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalThis.__fsdEphemeralSessionSecret;
+}
+
+function signSessionPayload(payloadB64: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(payloadB64)
+    .digest('base64url');
+}
+
+function ensureDataDir(): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -453,32 +489,27 @@ function createInitialStore(): StudioStore {
 }
 
 export function readStore(): StudioStore {
-  ensureDataDir();
+  const canUseDisk = ensureDataDir();
+  if (!canUseDisk) {
+    if (!globalThis.__fsdMemoryStore) {
+      globalThis.__fsdMemoryStore = createInitialStore();
+    }
+    return globalThis.__fsdMemoryStore;
+  }
   if (!fs.existsSync(STORE_PATH)) {
-    const initial = createInitialStore();
-    fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+    const initial = globalThis.__fsdMemoryStore ?? createInitialStore();
+    globalThis.__fsdMemoryStore = initial;
+    try {
+      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+    } catch {
+      // Read-only filesystem fallback
+    }
     return initial;
   }
   try {
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StudioStore>;
-    if ((parsed.storeVersion ?? 0) < CURRENT_STORE_VERSION) {
-      const upgraded = migrateStoreAssets({
-        storeVersion: CURRENT_STORE_VERSION,
-        projects: Array.isArray(parsed.projects) ? parsed.projects : structuredClone(DEFAULT_PROJECTS),
-        teamMembers: Array.isArray(parsed.teamMembers)
-          ? parsed.teamMembers
-          : structuredClone(DEFAULT_TEAM_MEMBERS),
-        teamAccounts: Array.isArray(parsed.teamAccounts) ? parsed.teamAccounts : [],
-        teamApplications: Array.isArray(parsed.teamApplications) ? parsed.teamApplications : [],
-        inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
-        adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
-        biometricDevices: Array.isArray(parsed.biometricDevices) ? parsed.biometricDevices : [],
-      });
-      fs.writeFileSync(STORE_PATH, JSON.stringify(upgraded, null, 2), 'utf8');
-      return upgraded;
-    }
-    return {
+    const normalized: StudioStore = {
       storeVersion: CURRENT_STORE_VERSION,
       projects: Array.isArray(parsed.projects) ? parsed.projects : structuredClone(DEFAULT_PROJECTS),
       teamMembers: Array.isArray(parsed.teamMembers)
@@ -490,16 +521,38 @@ export function readStore(): StudioStore {
       adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
       biometricDevices: Array.isArray(parsed.biometricDevices) ? parsed.biometricDevices : [],
     };
+    if ((parsed.storeVersion ?? 0) < CURRENT_STORE_VERSION) {
+      const upgraded = migrateStoreAssets(normalized);
+      globalThis.__fsdMemoryStore = upgraded;
+      try {
+        fs.writeFileSync(STORE_PATH, JSON.stringify(upgraded, null, 2), 'utf8');
+      } catch {
+        // Read-only filesystem fallback
+      }
+      return upgraded;
+    }
+    globalThis.__fsdMemoryStore = normalized;
+    return normalized;
   } catch {
-    const fallback = createInitialStore();
-    fs.writeFileSync(STORE_PATH, JSON.stringify(fallback, null, 2), 'utf8');
+    const fallback = globalThis.__fsdMemoryStore ?? createInitialStore();
+    globalThis.__fsdMemoryStore = fallback;
+    try {
+      fs.writeFileSync(STORE_PATH, JSON.stringify(fallback, null, 2), 'utf8');
+    } catch {
+      // Read-only filesystem fallback
+    }
     return fallback;
   }
 }
 
 export function writeStore(store: StudioStore): void {
-  ensureDataDir();
-  fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+  globalThis.__fsdMemoryStore = store;
+  if (!ensureDataDir()) return;
+  try {
+    fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+  } catch {
+    // Ignore read-only filesystem errors on serverless hosts; Supabase is primary DB
+  }
 }
 
 export function hashPasscode(passcode: string): string {
@@ -524,27 +577,35 @@ export function timingSafeCompareText(a: string, b: string): boolean {
 }
 
 export function issueSessionToken(info?: Partial<Omit<SessionInfo, 'expiresAt'>>): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  activeSessions.set(token, {
+  const issuedAt = Date.now();
+  const session: SessionInfo = {
     role: info?.role === 'member' ? 'member' : 'admin',
     accountId: info?.accountId,
     memberId: info?.memberId,
     email: info?.email,
     fullName: info?.fullName?.trim() || 'Studio Admin',
     jobTitle: info?.jobTitle,
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  });
+    expiresAt: issuedAt + SESSION_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify({ ...session, iat: issuedAt }), 'utf8').toString('base64url');
+  const sig = signSessionPayload(payloadB64);
+  const token = `${payloadB64}.${sig}`;
+  activeSessions.set(token, session);
   return token;
 }
 
 export function revokeSessionToken(token: string | null): void {
-  if (token) activeSessions.delete(token);
+  if (!token) return;
+  activeSessions.delete(token);
+  revokedTokens.add(token);
 }
 
 export function revokeMemberSessions(memberId: string): void {
+  revokedMembers.set(memberId, Date.now());
   for (const [token, session] of activeSessions.entries()) {
     if (session.memberId === memberId) {
       activeSessions.delete(token);
+      revokedTokens.add(token);
     }
   }
 }
@@ -557,14 +618,48 @@ export function extractBearerToken(req: HeaderRequest): string | null {
 }
 
 export function getSessionInfo(token: string | null): SessionInfo | null {
-  if (!token) return null;
-  const session = activeSessions.get(token);
-  if (!session) return null;
-  if (Date.now() > session.expiresAt) {
-    activeSessions.delete(token);
+  if (!token || revokedTokens.has(token)) return null;
+
+  const cached = activeSessions.get(token);
+  if (cached) {
+    if (Date.now() > cached.expiresAt) {
+      activeSessions.delete(token);
+      return null;
+    }
+    return cached;
+  }
+
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const payloadB64 = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = signSessionPayload(payloadB64);
+  if (!timingSafeCompareText(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as SessionInfo & { iat?: number };
+    if (!parsed || typeof parsed.expiresAt !== 'number' || Date.now() > parsed.expiresAt) {
+      return null;
+    }
+    if (parsed.role !== 'admin' && parsed.role !== 'member') return null;
+    if (parsed.memberId) {
+      const revokedAt = revokedMembers.get(parsed.memberId);
+      if (revokedAt && (parsed.iat ?? 0) <= revokedAt) return null;
+    }
+    return {
+      role: parsed.role,
+      accountId: parsed.accountId,
+      memberId: parsed.memberId,
+      email: parsed.email,
+      fullName: parsed.fullName || 'Studio Admin',
+      jobTitle: parsed.jobTitle,
+      expiresAt: parsed.expiresAt,
+    };
+  } catch {
     return null;
   }
-  return session;
 }
 
 export function getSessionFromRequest(req: HeaderRequest): SessionInfo | null {
