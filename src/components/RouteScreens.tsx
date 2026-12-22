@@ -77,6 +77,7 @@ export const TeamLoginScreen: React.FC = () => {
     <TeamLoginPage
       entryMode="team"
       publicMembers={studio.teamMembers}
+      projects={studio.projects}
       adminMembers={studio.adminMembers}
       currentMemberProfile={studio.currentMemberProfile}
       isLoadingAdminMembers={studio.isLoadingAdminMembers}
@@ -110,6 +111,7 @@ export const TeamLoginScreen: React.FC = () => {
       onRejectApplication={studio.rejectApplication}
       onDeleteApplication={studio.deleteApplication}
       onDownloadApplicationCv={studio.downloadApplicationCv}
+      onOpenProject={studio.openProject}
       onNavigate={studio.navigate}
     />
   );
@@ -121,6 +123,7 @@ export const AdminScreen: React.FC = () => {
     <TeamLoginPage
       entryMode="admin"
       publicMembers={studio.teamMembers}
+      projects={studio.projects}
       adminMembers={studio.adminMembers}
       currentMemberProfile={studio.currentMemberProfile}
       isLoadingAdminMembers={studio.isLoadingAdminMembers}
@@ -154,6 +157,7 @@ export const AdminScreen: React.FC = () => {
       onRejectApplication={studio.rejectApplication}
       onDeleteApplication={studio.deleteApplication}
       onDownloadApplicationCv={studio.downloadApplicationCv}
+      onOpenProject={studio.openProject}
       onNavigate={studio.navigate}
     />
   );

@@ -12,6 +12,7 @@ import {
   findTeamAccountByEmailAsync,
   getActiveStorageMode,
   getAdminPasscodeHash,
+  getMemberWorkspace,
   listAllTeamMembers,
   listInquiries,
   listProjects,
@@ -23,6 +24,8 @@ import {
   resetTeamMemberRecords,
   saveAdminPasscodeHash,
   saveInquiryRecord,
+  saveMemberReports,
+  saveMemberTasks,
   saveTeamAccountRecord,
   saveTeamApplicationRecord,
   setTeamMemberVisibilityRecord,
@@ -51,6 +54,8 @@ import {
   sanitizeTeamApplicationPayload,
   sanitizeTeamPayload,
   type StoredInquiry,
+  type StoredMemberReport,
+  type StoredMemberTask,
   type StoredTeamApplication,
   timingSafeCompareText,
   toApplicationSummary,
@@ -752,6 +757,199 @@ export function registerApiRoutes(app: Express): void {
       member: result.member,
       visibleMembers: result.visibleMembers,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Personal Member Dashboard Workspace (Tasks & Progress Reports)
+  // ---------------------------------------------------------------------------
+
+  const sanitizeOptionalHttpUrl = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  app.get('/api/team-auth/workspace', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const [members, workspace] = await Promise.all([
+      listAllTeamMembers({ bypassCache: true }),
+      getMemberWorkspace(session.memberId),
+    ]);
+    const member = members.find((m) => m.id === session.memberId) || null;
+    if (!member) {
+      res.status(404).json({ error: 'Team member profile not found.' });
+      return;
+    }
+    res.json({
+      member,
+      tasks: workspace.tasks,
+      reports: workspace.reports,
+    });
+  });
+
+  app.post('/api/team-auth/tasks', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const body = getBody(req);
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+    const priority =
+      body.priority === 'low' || body.priority === 'high' ? body.priority : 'medium';
+
+    if (title.length < 2) {
+      res.status(400).json({ error: 'Task title must be at least 2 characters.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const task: StoredMemberTask = {
+      id: `task-${crypto.randomBytes(5).toString('hex')}`,
+      memberId: session.memberId,
+      title,
+      priority,
+      status: 'todo',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const workspace = await getMemberWorkspace(session.memberId);
+    const tasks = [task, ...workspace.tasks];
+    await saveMemberTasks(session.memberId, tasks);
+    res.status(201).json({ task, tasks });
+  });
+
+  app.patch('/api/team-auth/tasks/:id', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const body = getBody(req);
+    const workspace = await getMemberWorkspace(session.memberId);
+    const existing = workspace.tasks.find((t) => t.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Task not found.' });
+      return;
+    }
+
+    const nextStatus =
+      body.status === 'todo' || body.status === 'in-progress' || body.status === 'done'
+        ? body.status
+        : existing.status;
+    const nextPriority =
+      body.priority === 'low' || body.priority === 'medium' || body.priority === 'high'
+        ? body.priority
+        : existing.priority;
+    const nextTitle =
+      typeof body.title === 'string' && body.title.trim().length >= 2
+        ? body.title.trim().slice(0, 140)
+        : existing.title;
+
+    const updated: StoredMemberTask = {
+      ...existing,
+      title: nextTitle,
+      priority: nextPriority,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    const tasks = workspace.tasks.map((t) => (t.id === id ? updated : t));
+    await saveMemberTasks(session.memberId, tasks);
+    res.json({ task: updated, tasks });
+  });
+
+  app.delete('/api/team-auth/tasks/:id', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const workspace = await getMemberWorkspace(session.memberId);
+    const tasks = workspace.tasks.filter((t) => t.id !== id);
+    if (tasks.length === workspace.tasks.length) {
+      res.status(404).json({ error: 'Task not found.' });
+      return;
+    }
+    await saveMemberTasks(session.memberId, tasks);
+    res.json({ tasks });
+  });
+
+  app.post('/api/team-auth/reports', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const body = getBody(req);
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+    const summary = typeof body.summary === 'string' ? body.summary.trim().slice(0, 1500) : '';
+    const rawHours = Number(body.hoursWorked);
+    const hoursWorked =
+      Number.isFinite(rawHours) && rawHours > 0 && rawHours <= 24
+        ? Math.round(rawHours * 10) / 10
+        : undefined;
+    const deliverableUrl = sanitizeOptionalHttpUrl(body.deliverableUrl);
+
+    if (title.length < 3) {
+      res.status(400).json({ error: 'Report title must be at least 3 characters.' });
+      return;
+    }
+    if (summary.length < 10) {
+      res.status(400).json({ error: 'Report summary must be at least 10 characters.' });
+      return;
+    }
+    if (typeof body.deliverableUrl === 'string' && body.deliverableUrl.trim() && !deliverableUrl) {
+      res.status(400).json({ error: 'Deliverable link must start with https:// or http://.' });
+      return;
+    }
+
+    const report: StoredMemberReport = {
+      id: `rep-${crypto.randomBytes(5).toString('hex')}`,
+      memberId: session.memberId,
+      title,
+      summary,
+      hoursWorked,
+      deliverableUrl,
+      createdAt: new Date().toISOString(),
+    };
+
+    const workspace = await getMemberWorkspace(session.memberId);
+    const reports = [report, ...workspace.reports];
+    await saveMemberReports(session.memberId, reports);
+    res.status(201).json({ report, reports });
+  });
+
+  app.delete('/api/team-auth/reports/:id', async (req: Request, res: Response) => {
+    const session = getSessionFromRequest(req);
+    if (!session || session.role !== 'member' || !session.memberId) {
+      res.status(401).json({ error: 'Team member authentication required.' });
+      return;
+    }
+    const id = String(req.params.id || '');
+    const workspace = await getMemberWorkspace(session.memberId);
+    const reports = workspace.reports.filter((r) => r.id !== id);
+    if (reports.length === workspace.reports.length) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    await saveMemberReports(session.memberId, reports);
+    res.json({ reports });
   });
 
   // ---------------------------------------------------------------------------

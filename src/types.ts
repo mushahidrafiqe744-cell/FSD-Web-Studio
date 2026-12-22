@@ -204,3 +204,27 @@ export interface InquiryRecord {
   selectedScopes: string[];
   createdAt: string;
 }
+
+export type MemberTaskPriority = 'low' | 'medium' | 'high';
+export type MemberTaskStatus = 'todo' | 'in-progress' | 'done';
+
+export interface MemberTask {
+  id: string;
+  memberId: string;
+  title: string;
+  priority: MemberTaskPriority;
+  status: MemberTaskStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberWorkReport {
+  id: string;
+  memberId: string;
+  title: string;
+  summary: string;
+  hoursWorked?: number;
+  deliverableUrl?: string;
+  createdAt: string;
+}
+

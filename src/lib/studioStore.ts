@@ -116,6 +116,26 @@ export interface StoredTeamApplication {
   reviewedAt?: string;
 }
 
+export interface StoredMemberTask {
+  id: string;
+  memberId: string;
+  title: string;
+  priority: 'low' | 'medium' | 'high';
+  status: 'todo' | 'in-progress' | 'done';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoredMemberReport {
+  id: string;
+  memberId: string;
+  title: string;
+  summary: string;
+  hoursWorked?: number;
+  deliverableUrl?: string;
+  createdAt: string;
+}
+
 export interface StudioStore {
   storeVersion?: number;
   projects: StoredProject[];
@@ -125,6 +145,13 @@ export interface StudioStore {
   inquiries: StoredInquiry[];
   adminPasscodeHash: string | null;
   biometricDevices?: StoredBiometricDevice[];
+  memberWorkspace?: Record<
+    string,
+    {
+      tasks: StoredMemberTask[];
+      reports: StoredMemberReport[];
+    }
+  >;
 }
 
 const CURRENT_STORE_VERSION = 5;

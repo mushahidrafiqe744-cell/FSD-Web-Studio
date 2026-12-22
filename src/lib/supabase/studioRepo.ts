@@ -1,6 +1,8 @@
 import type {
   StoredBiometricDevice,
   StoredInquiry,
+  StoredMemberReport,
+  StoredMemberTask,
   StoredProject,
   StoredTeamAccount,
   StoredTeamApplication,
@@ -921,3 +923,99 @@ export async function deleteBiometricDeviceByHash(tokenHash: string): Promise<vo
     }
   }
 }
+
+// -----------------------------------------------------------------------------
+// Member Personal Dashboard Workspace (stored in existing studio_settings table)
+// -----------------------------------------------------------------------------
+
+async function getStudioSettingValue(key: string): Promise<string | null> {
+  const client = getSupabaseServerClient();
+  if (client && hasSupabaseAdminKey()) {
+    try {
+      const { data, error } = await client
+        .from('studio_settings')
+        .select('value')
+        .eq('key', key)
+        .maybeSingle();
+      if (!error && data && typeof data.value === 'string') {
+        return data.value;
+      }
+    } catch {
+      // Fall back to local store
+    }
+  }
+  return null;
+}
+
+async function saveStudioSettingValue(key: string, value: string): Promise<void> {
+  const client = getSupabaseServerClient();
+  if (client && hasSupabaseAdminKey()) {
+    try {
+      await client.from('studio_settings').upsert(
+        {
+          key,
+          value,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+    } catch {
+      // Mirror locally below
+    }
+  }
+}
+
+export async function getMemberWorkspace(memberId: string): Promise<{
+  tasks: StoredMemberTask[];
+  reports: StoredMemberReport[];
+}> {
+  const [tasksRaw, reportsRaw] = await Promise.all([
+    getStudioSettingValue(`member_tasks:${memberId}`),
+    getStudioSettingValue(`member_reports:${memberId}`),
+  ]);
+
+  const localEntry = readStore().memberWorkspace?.[memberId];
+
+  let tasks: StoredMemberTask[] = localEntry?.tasks || [];
+  if (tasksRaw) {
+    try {
+      const parsed = JSON.parse(tasksRaw);
+      if (Array.isArray(parsed)) tasks = parsed as StoredMemberTask[];
+    } catch {
+      // keep local fallback
+    }
+  }
+
+  let reports: StoredMemberReport[] = localEntry?.reports || [];
+  if (reportsRaw) {
+    try {
+      const parsed = JSON.parse(reportsRaw);
+      if (Array.isArray(parsed)) reports = parsed as StoredMemberReport[];
+    } catch {
+      // keep local fallback
+    }
+  }
+
+  return { tasks, reports };
+}
+
+export async function saveMemberTasks(memberId: string, tasks: StoredMemberTask[]): Promise<void> {
+  const trimmed = tasks.slice(0, 100);
+  await saveStudioSettingValue(`member_tasks:${memberId}`, JSON.stringify(trimmed));
+  const store = readStore();
+  if (!store.memberWorkspace) store.memberWorkspace = {};
+  const existing = store.memberWorkspace[memberId] || { tasks: [], reports: [] };
+  store.memberWorkspace[memberId] = { ...existing, tasks: trimmed };
+  writeStore(store);
+}
+
+export async function saveMemberReports(memberId: string, reports: StoredMemberReport[]): Promise<void> {
+  const trimmed = reports.slice(0, 100);
+  await saveStudioSettingValue(`member_reports:${memberId}`, JSON.stringify(trimmed));
+  const store = readStore();
+  if (!store.memberWorkspace) store.memberWorkspace = {};
+  const existing = store.memberWorkspace[memberId] || { tasks: [], reports: [] };
+  store.memberWorkspace[memberId] = { ...existing, reports: trimmed };
+  writeStore(store);
+}
+

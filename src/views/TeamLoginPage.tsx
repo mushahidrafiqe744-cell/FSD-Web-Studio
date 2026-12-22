@@ -34,6 +34,7 @@ import type {
   InquiryRecord,
   MemberProfileUpdatePayload,
   PageId,
+  ProjectItem,
   TeamApplicationSummary,
   TeamMember,
   TeamSignupPayload,
@@ -107,6 +108,7 @@ const CAPABILITY_ITEMS = [
 interface TeamLoginPageProps {
   entryMode?: 'team' | 'admin';
   publicMembers: TeamMember[];
+  projects?: ProjectItem[];
   adminMembers: TeamMember[];
   currentMemberProfile: TeamMember | null;
   isLoadingAdminMembers: boolean;
@@ -147,12 +149,14 @@ interface TeamLoginPageProps {
   onRejectApplication: (id: string, adminNote?: string) => Promise<{ ok: boolean; error?: string }>;
   onDeleteApplication: (id: string) => Promise<{ ok: boolean; error?: string }>;
   onDownloadApplicationCv: (id: string, fallbackFileName: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenProject?: (project: ProjectItem, initialTab?: 'details' | 'live') => void;
   onNavigate: (page: PageId, preselectedService?: string) => void;
 }
 
 export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   entryMode = 'team',
   publicMembers,
+  projects,
   adminMembers,
   currentMemberProfile,
   isLoadingAdminMembers,
@@ -186,6 +190,7 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   onRejectApplication,
   onDeleteApplication,
   onDownloadApplicationCv,
+  onOpenProject,
   onNavigate,
 }) => {
   const loginMode: 'team' | 'admin' = entryMode;
@@ -627,7 +632,11 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
       <MemberPortalWorkspace
         member={currentMemberProfile}
         publicMembers={publicMembers}
+        projects={projects}
+        authToken={adminToken}
         adminStatus={adminStatus}
+        onRefreshStatus={() => onRefreshAdminStatus({ force: true })}
+        onOpenProject={onOpenProject}
         onUpdateOwnProfile={onUpdateOwnProfile}
         onEnrollBiometric={(label) => onEnrollBiometric(label)}
         onRevokeBiometric={onRevokeBiometric}
