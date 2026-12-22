@@ -43,9 +43,19 @@ import { STUDIO_EASE, StudioImage, WordByWordText } from '../components/MotionPr
 import { FingerprintScanner } from '../components/FingerprintScanner';
 import { MemberPortalWorkspace } from '../components/MemberPortalWorkspace';
 import { TeamApplicationsPanel } from '../components/TeamApplicationsPanel';
+import { removeImageBackground } from '../lib/removeBackground';
 import { TeamRosterManager } from '../components/TeamRosterManager';
 
 const ROLE_SUGGESTIONS = [
+  'CEO',
+  'Chief Operating Officer (COO)',
+  'Chief Financial Officer (CFO)',
+  'Chief Technology Officer (CTO)',
+  'Chief Marketing Officer (CMO)',
+  'HR Manager',
+  'App Developer',
+  'Co-Founder',
+  'Managing Director',
   'Frontend Developer',
   'Backend Developer',
   'Full Stack Developer',
@@ -56,45 +66,18 @@ const ROLE_SUGGESTIONS = [
   'Digital Marketing Specialist',
 ];
 
-function resizeSignupPhoto(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Could not read file.'));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > 640 || height > 640) {
-          if (width > height) {
-            height = Math.round((height * 640) / width);
-            width = 640;
-          } else {
-            width = Math.round((width * 640) / height);
-            height = 640;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
-        } else {
-          resolve(dataUrl);
-        }
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-}
+const QUICK_APPLY_ROLES: Array<{ label: string; value: string }> = [
+  { label: 'CEO', value: 'CEO' },
+  { label: 'COO', value: 'Chief Operating Officer (COO)' },
+  { label: 'CFO', value: 'Chief Financial Officer (CFO)' },
+  { label: 'CTO', value: 'Chief Technology Officer (CTO)' },
+  { label: 'CMO', value: 'Chief Marketing Officer (CMO)' },
+  { label: 'HR Manager', value: 'HR Manager' },
+  { label: 'App Developer', value: 'App Developer' },
+  { label: 'Frontend Dev', value: 'Frontend Developer' },
+  { label: 'Backend Dev', value: 'Backend Developer' },
+  { label: 'UI/UX Designer', value: 'UI/UX Designer' },
+];
 
 const STUDIO_ADMIN_PORTRAIT = '/assets/images/team_portrait_mushahid_custom.png';
 
@@ -216,6 +199,10 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
   const [signupBio, setSignupBio] = useState('');
   const [signupPortfolioUrl, setSignupPortfolioUrl] = useState('');
   const [signupPhotoUrl, setSignupPhotoUrl] = useState('');
+  const [signupPhotoCutoutUrl, setSignupPhotoCutoutUrl] = useState('');
+  const [signupPhotoOriginalUrl, setSignupPhotoOriginalUrl] = useState('');
+  const [signupPhotoBusy, setSignupPhotoBusy] = useState(false);
+  const [signupPhotoStatus, setSignupPhotoStatus] = useState<'none' | 'cutout' | 'original'>('none');
   const [signupCvFileName, setSignupCvFileName] = useState('');
   const [signupCvMimeType, setSignupCvMimeType] = useState('');
   const [signupCvSizeBytes, setSignupCvSizeBytes] = useState(0);
@@ -368,17 +355,32 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     setAuthError('');
     if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
       setAuthError('Profile photo must be a JPG, PNG, or WEBP image.');
+      e.target.value = '';
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
       setAuthError('Profile photo must be smaller than 5 MB.');
+      e.target.value = '';
       return;
     }
+    setSignupPhotoBusy(true);
     try {
-      const resized = await resizeSignupPhoto(file);
-      setSignupPhotoUrl(resized);
+      const result = await removeImageBackground(file);
+      setSignupPhotoOriginalUrl(result.originalDataUrl);
+      if (result.method === 'original') {
+        setSignupPhotoCutoutUrl('');
+        setSignupPhotoUrl(result.dataUrl);
+        setSignupPhotoStatus('original');
+      } else {
+        setSignupPhotoCutoutUrl(result.dataUrl);
+        setSignupPhotoUrl(result.dataUrl);
+        setSignupPhotoStatus('cutout');
+      }
     } catch {
       setAuthError('Could not process selected photo. Try another PNG or JPG file.');
+    } finally {
+      setSignupPhotoBusy(false);
+      e.target.value = '';
     }
   };
 
@@ -511,6 +513,9 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
     setSignupBio('');
     setSignupPortfolioUrl('');
     setSignupPhotoUrl('');
+    setSignupPhotoCutoutUrl('');
+    setSignupPhotoOriginalUrl('');
+    setSignupPhotoStatus('none');
     setSignupCvFileName('');
     setSignupCvMimeType('');
     setSignupCvSizeBytes(0);
@@ -1384,6 +1389,33 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                       </div>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#6B7280] mr-0.5">
+                        Quick role:
+                      </span>
+                      {QUICK_APPLY_ROLES.map((role) => {
+                        const selected =
+                          signupRole.trim().toLowerCase() === role.value.toLowerCase();
+                        return (
+                          <button
+                            key={role.label}
+                            type="button"
+                            onClick={() => {
+                              setSignupRole(role.value);
+                              if (authError) setAuthError('');
+                            }}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[#5B21B6] text-white border-[#5B21B6]'
+                                : 'bg-[#F5F3FF] hover:bg-[#EDE9FE] text-[#4C1D95] border-[#5B21B6]/20'
+                            }`}
+                          >
+                            {role.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
                         <label htmlFor="team-signup-email" className="sr-only">
@@ -1505,26 +1537,57 @@ export const TeamLoginPage: React.FC<TeamLoginPageProps> = ({
                         />
                         <button
                           type="button"
+                          disabled={signupPhotoBusy}
                           onClick={() => signupPhotoInputRef.current?.click()}
-                          className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+                          className={`w-full min-h-[46px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-wait ${
                             signupPhotoUrl
                               ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                               : 'bg-[#F5F3FF] hover:bg-[#EDE9FE] border-[#5B21B6]/20 text-[#5B21B6]'
                           }`}
                         >
-                          {signupPhotoUrl ? (
+                          {signupPhotoBusy ? (
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[#5B21B6]" aria-hidden="true" />
+                          ) : signupPhotoUrl ? (
                             <img
                               src={signupPhotoUrl}
                               alt="Preview"
-                              className="w-7 h-7 rounded-lg object-cover shrink-0 border border-emerald-300"
+                              className="w-8 h-8 rounded-lg object-contain object-bottom shrink-0 border border-emerald-300 bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]"
                             />
                           ) : (
                             <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
                           )}
                           <span className="truncate flex-1 text-left">
-                            {signupPhotoUrl ? 'Photo Uploaded *' : 'Upload Photo *'}
+                            {signupPhotoBusy
+                              ? 'Removing BG...'
+                              : signupPhotoUrl
+                                ? signupPhotoStatus === 'cutout'
+                                  ? 'BG Removed ✓'
+                                  : 'Photo Uploaded *'
+                                : 'Upload Photo *'}
                           </span>
                         </button>
+                        {!signupPhotoBusy && signupPhotoCutoutUrl && signupPhotoOriginalUrl && signupPhotoCutoutUrl !== signupPhotoOriginalUrl && (
+                          <div className="mt-1 flex items-center justify-between px-1 text-[10px] font-semibold">
+                            <span className="text-emerald-700">
+                              {signupPhotoStatus === 'cutout' ? 'Transparent PNG' : 'Original photo'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (signupPhotoStatus === 'cutout') {
+                                  setSignupPhotoUrl(signupPhotoOriginalUrl);
+                                  setSignupPhotoStatus('original');
+                                } else {
+                                  setSignupPhotoUrl(signupPhotoCutoutUrl);
+                                  setSignupPhotoStatus('cutout');
+                                }
+                              }}
+                              className="text-[#5B21B6] hover:underline cursor-pointer"
+                            >
+                              {signupPhotoStatus === 'cutout' ? 'Use Original' : 'Remove BG'}
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div>

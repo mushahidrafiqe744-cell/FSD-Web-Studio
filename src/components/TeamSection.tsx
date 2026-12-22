@@ -289,11 +289,38 @@ export const TeamSection: React.FC<TeamSectionProps> = ({
                             <p className="text-xs font-bold uppercase tracking-wider text-[#101B16]/60 transition-transform duration-200 group-hover:translate-x-0.5">
                               <AnimatedText text={member.jobTitle} />
                             </p>
-                            {isFeatured && (
-                              <span className="text-[11px] font-bold text-[#101B16] bg-[#B9F6CA]/70 px-2 py-0.5 rounded-md">
-                                <AnimatedText text="Core Focus" />
-                              </span>
-                            )}
+                            {(() => {
+                              const title = member.jobTitle;
+                              const execBadge = /\b(ceo|chief executive)\b/i.test(title)
+                                ? 'CEO'
+                                : /\b(coo|chief operating)\b/i.test(title)
+                                  ? 'COO'
+                                  : /\b(cfo|chief financial)\b/i.test(title)
+                                    ? 'CFO'
+                                    : /\b(cto|chief technology)\b/i.test(title)
+                                      ? 'CTO'
+                                      : /\b(cmo|chief marketing)\b/i.test(title)
+                                        ? 'CMO'
+                                        : /\b(hr manager|human resources)\b/i.test(title)
+                                          ? 'HR'
+                                          : null;
+
+                              if (execBadge) {
+                                return (
+                                  <span className="text-[11px] font-bold text-[#B9F6CA] bg-[#101B16] px-2.5 py-0.5 rounded-md whitespace-nowrap">
+                                    <AnimatedText text={execBadge} />
+                                  </span>
+                                );
+                              }
+                              if (isFeatured) {
+                                return (
+                                  <span className="text-[11px] font-bold text-[#101B16] bg-[#B9F6CA]/70 px-2 py-0.5 rounded-md">
+                                    <AnimatedText text="Core Focus" />
+                                  </span>
+                                );
+                              }
+                              return null;
+                            })()}
                           </div>
 
                           <h3 className="font-display font-extrabold text-xl text-[#101B16] mt-1.5 transition-transform duration-200 group-hover:translate-x-0.5">

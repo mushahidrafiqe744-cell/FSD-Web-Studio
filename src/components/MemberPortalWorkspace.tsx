@@ -39,49 +39,10 @@ import type {
   TeamMember,
 } from '@/types';
 import { normalizeExternalUrl, STUDIO_INFO } from '@/data/studioData';
+import { removeImageBackground } from '@/lib/removeBackground';
 import { StudioImage, WordByWordText } from './MotionPrimitives';
 
 type DashboardTab = 'overview' | 'profile' | 'tasks' | 'reports' | 'projects';
-
-function resizePortraitImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Could not read file.'));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > 640 || height > 640) {
-          if (width > height) {
-            height = Math.round((height * 640) / width);
-            width = 640;
-          } else {
-            width = Math.round((width * 640) / height);
-            height = 640;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
-        } else {
-          resolve(dataUrl);
-        }
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 function getInitials(name: string): string {
   return name
@@ -151,6 +112,10 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
   const [skillsText, setSkillsText] = useState((member?.skills || []).join(', '));
   const [bio, setBio] = useState(member?.bio || '');
   const [photoUrl, setPhotoUrl] = useState(member?.photoUrl || '');
+  const [photoCutoutUrl, setPhotoCutoutUrl] = useState('');
+  const [photoOriginalUrl, setPhotoOriginalUrl] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState<'none' | 'cutout' | 'original'>('none');
   const [portfolioUrl, setPortfolioUrl] = useState(member?.portfolioUrl || '');
   const [githubUrl, setGithubUrl] = useState(member?.githubUrl || '');
   const [linkedinUrl, setLinkedinUrl] = useState(member?.linkedinUrl || '');
@@ -239,11 +204,36 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg('');
+    setSuccessMsg('');
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+      setErrorMsg('Profile photo must be a JPG, PNG, or WEBP image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Profile photo must be smaller than 5 MB.');
+      e.target.value = '';
+      return;
+    }
+    setPhotoBusy(true);
     try {
-      const resized = await resizePortraitImage(file);
-      setPhotoUrl(resized);
+      const result = await removeImageBackground(file);
+      setPhotoOriginalUrl(result.originalDataUrl);
+      if (result.method === 'original') {
+        setPhotoCutoutUrl('');
+        setPhotoUrl(result.dataUrl);
+        setPhotoStatus('original');
+      } else {
+        setPhotoCutoutUrl(result.dataUrl);
+        setPhotoUrl(result.dataUrl);
+        setPhotoStatus('cutout');
+        setSuccessMsg('Background removed automatically. Click Save Profile to publish.');
+      }
     } catch {
       setErrorMsg('Could not process selected photo. Try another PNG or JPG file.');
+    } finally {
+      setPhotoBusy(false);
+      e.target.value = '';
     }
   };
 
@@ -458,7 +448,13 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 pt-9 pb-7">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex items-center gap-4 sm:gap-5">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-white/10 border border-[#B9F6CA]/35 text-[#B9F6CA] flex items-center justify-center shrink-0">
+              <div
+                className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border border-[#B9F6CA]/35 text-[#B9F6CA] flex items-center justify-center shrink-0 ${
+                  activeMember?.photoUrl
+                    ? 'bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]'
+                    : 'bg-white/10'
+                }`}
+              >
                 {activeMember?.photoUrl ? (
                   <StudioImage
                     src={activeMember.photoUrl}
@@ -730,7 +726,13 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-5 p-4 rounded-2xl bg-[#F4F6F4]/70 border border-[#101B16]/10">
-                  <div className="w-full sm:w-44 aspect-[4/3] sm:aspect-square rounded-2xl overflow-hidden bg-[#101B16] text-[#B9F6CA] flex items-center justify-center shrink-0">
+                  <div
+                    className={`w-full sm:w-44 aspect-[4/3] sm:aspect-square rounded-2xl overflow-hidden text-[#B9F6CA] flex items-center justify-center shrink-0 ${
+                      activeMember?.photoUrl
+                        ? 'bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]'
+                        : 'bg-[#101B16]'
+                    }`}
+                  >
                     {activeMember?.photoUrl ? (
                       <StudioImage
                         src={activeMember.photoUrl}
@@ -1032,8 +1034,16 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
 
             <form onSubmit={handleSaveProfile} className="mt-6 space-y-5">
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                <div className="w-20 h-20 rounded-2xl overflow-hidden bg-[#101B16] text-[#B9F6CA] flex items-center justify-center shrink-0 border border-[#101B16]/15">
-                  {photoUrl ? (
+                <div
+                  className={`w-20 h-20 rounded-2xl overflow-hidden text-[#B9F6CA] flex items-center justify-center shrink-0 border border-[#101B16]/15 ${
+                    photoUrl
+                      ? 'bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]'
+                      : 'bg-[#101B16]'
+                  }`}
+                >
+                  {photoBusy ? (
+                    <Loader2 className="w-6 h-6 animate-spin text-[#5B21B6]" aria-hidden="true" />
+                  ) : photoUrl ? (
                     <StudioImage
                       src={photoUrl}
                       alt={displayName}
@@ -1047,31 +1057,63 @@ export const MemberPortalWorkspace: React.FC<MemberPortalWorkspaceProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F4F6F4] hover:bg-[#e5ece6] border border-[#101B16]/15 text-xs font-semibold text-[#101B16] transition-colors cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Upload Profile Photo</span>
-                  </button>
-                  {photoUrl && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
                     <button
                       type="button"
-                      onClick={() => setPhotoUrl('')}
-                      className="px-3 py-2 rounded-full text-xs font-semibold text-[#101B16]/65 hover:text-red-700 transition-colors cursor-pointer"
+                      disabled={photoBusy}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F4F6F4] hover:bg-[#e5ece6] border border-[#101B16]/15 text-xs font-semibold text-[#101B16] transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-wait"
                     >
-                      Remove Photo
+                      {photoBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{photoBusy ? 'Removing BG...' : 'Upload Profile Photo'}</span>
                     </button>
-                  )}
+                    {!photoBusy && photoCutoutUrl && photoOriginalUrl && photoCutoutUrl !== photoOriginalUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (photoStatus === 'cutout') {
+                            setPhotoUrl(photoOriginalUrl);
+                            setPhotoStatus('original');
+                          } else {
+                            setPhotoUrl(photoCutoutUrl);
+                            setPhotoStatus('cutout');
+                          }
+                        }}
+                        className="px-3 py-2 rounded-full bg-[#EDE9FE] hover:bg-[#DDD6FE] text-xs font-semibold text-[#5B21B6] transition-colors cursor-pointer"
+                      >
+                        {photoStatus === 'cutout' ? 'Use Original' : 'Remove BG'}
+                      </button>
+                    )}
+                    {photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhotoUrl('');
+                          setPhotoCutoutUrl('');
+                          setPhotoOriginalUrl('');
+                          setPhotoStatus('none');
+                        }}
+                        className="px-3 py-2 rounded-full text-xs font-semibold text-[#101B16]/65 hover:text-red-700 transition-colors cursor-pointer"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#101B16]/55">
+                    Background is removed automatically for a clean studio cutout (transparent PNG).
+                  </p>
                 </div>
               </div>
 

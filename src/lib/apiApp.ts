@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { Resend } from 'resend';
+import { isolateSubjectOnChromaGreen, parseImageDataUrl } from './geminiClient.ts';
 import { checkSupabaseDiagnostics } from './supabase/server.ts';
 import {
   createProjectRecord,
@@ -465,6 +466,11 @@ export function registerApiRoutes(app: Express): void {
       return;
     }
 
+    const isExecutiveRole =
+      /\b(ceo|chief executive|coo|chief operating|cfo|chief financial|cto|chief technology|cmo|chief marketing|hr manager|human resources|founder|co-founder|managing director)\b/i.test(
+      application.jobTitle
+    );
+
     const parsedMember = sanitizeTeamPayload({
       fullName: application.fullName,
       jobTitle: application.jobTitle,
@@ -473,7 +479,7 @@ export function registerApiRoutes(app: Express): void {
       skills: application.skills,
       photoUrl: application.photoUrl,
       portfolioUrl: application.portfolioUrl,
-      isFeatured: false,
+      isFeatured: isExecutiveRole,
       isVisible: true,
     });
 
@@ -1300,6 +1306,37 @@ export function registerApiRoutes(app: Express): void {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Unexpected server error while sending order.',
       });
+    }
+  });
+
+  app.post('/api/remove-bg', async (req: Request, res: Response) => {
+    if (!verifySameOriginAndHeader(req)) {
+      res.status(403).json({ error: 'Invalid request origin.' });
+      return;
+    }
+
+    const body = getBody(req);
+    const parsed = parseImageDataUrl(body.imageDataUrl);
+    if (!parsed) {
+      res.status(400).json({ error: 'Provide a valid PNG, JPG, or WEBP image under 4 MB.' });
+      return;
+    }
+
+    try {
+      const result = await isolateSubjectOnChromaGreen(parsed);
+      res.json({
+        ok: true,
+        imageDataUrl: result.imageDataUrl,
+        mimeType: result.mimeType,
+        mode: result.mode,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Background removal failed.';
+      if (message === 'GEMINI_NOT_CONFIGURED') {
+        res.status(503).json({ error: 'Background removal service is not configured on this server.' });
+        return;
+      }
+      res.status(502).json({ error: 'Could not remove background automatically. Please try again.' });
     }
   });
 

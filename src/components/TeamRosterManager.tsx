@@ -10,6 +10,7 @@ import {
   Github,
   Globe,
   Linkedin,
+  Loader2,
   Pencil,
   Plus,
   RotateCcw,
@@ -21,48 +22,9 @@ import {
   X,
 } from 'lucide-react';
 import { normalizeExternalUrl } from '../data/studioData';
+import { removeImageBackground } from '../lib/removeBackground';
 import type { TeamMember } from '../types';
 import { MagneticButton } from './MotionPrimitives';
-
-function resizeImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Could not read file.'));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > 640 || height > 640) {
-          if (width > height) {
-            height = Math.round((height * 640) / width);
-            width = 640;
-          } else {
-            width = Math.round((width * 640) / height);
-            height = 640;
-          }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.86));
-        } else {
-          resolve(dataUrl);
-        }
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 interface MemberDraft {
   id: string | null;
@@ -124,6 +86,10 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
   const [savingMember, setSavingMember] = useState(false);
   const [formError, setFormError] = useState('');
   const [photoError, setPhotoError] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoCutoutUrl, setPhotoCutoutUrl] = useState('');
+  const [photoOriginalUrl, setPhotoOriginalUrl] = useState('');
+  const [photoStatus, setPhotoStatus] = useState<'none' | 'cutout' | 'original'>('none');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [bannerSuccess, setBannerSuccess] = useState(initialSuccessMessage);
@@ -154,6 +120,9 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
   const openCreateEditor = () => {
     setFormError('');
     setPhotoError('');
+    setPhotoCutoutUrl('');
+    setPhotoOriginalUrl('');
+    setPhotoStatus('none');
     setDraft(EMPTY_DRAFT);
     setView('editor');
   };
@@ -175,6 +144,9 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
       isFeatured: Boolean(member.isFeatured),
       isVisible: member.isVisible !== false,
     });
+    setPhotoCutoutUrl('');
+    setPhotoOriginalUrl('');
+    setPhotoStatus('none');
     setView('editor');
   };
 
@@ -192,12 +164,23 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
       e.target.value = '';
       return;
     }
+    setPhotoBusy(true);
     try {
-      const resized = await resizeImageFile(file);
-      setDraft((prev) => ({ ...prev, photoUrl: resized }));
+      const result = await removeImageBackground(file);
+      setPhotoOriginalUrl(result.originalDataUrl);
+      if (result.method === 'original') {
+        setPhotoCutoutUrl('');
+        setDraft((prev) => ({ ...prev, photoUrl: result.dataUrl }));
+        setPhotoStatus('original');
+      } else {
+        setPhotoCutoutUrl(result.dataUrl);
+        setDraft((prev) => ({ ...prev, photoUrl: result.dataUrl }));
+        setPhotoStatus('cutout');
+      }
     } catch {
       setPhotoError('Could not process the selected image.');
     } finally {
+      setPhotoBusy(false);
       e.target.value = '';
     }
   };
@@ -645,9 +628,17 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
-            <div className="w-24 h-24 rounded-2xl bg-[#101B16] text-[#B9F6CA] overflow-hidden flex items-center justify-center border border-[#101B16]/10 shrink-0">
-              {draft.photoUrl ? (
-                <img src={draft.photoUrl} alt="Profile preview" className="w-full h-full object-cover" />
+            <div
+              className={`w-24 h-24 rounded-2xl text-[#B9F6CA] overflow-hidden flex items-center justify-center border border-[#101B16]/10 shrink-0 ${
+                draft.photoUrl
+                  ? 'bg-gradient-to-b from-[#EDE8FC] via-[#D9CFF6] to-[#B7A5EC]'
+                  : 'bg-[#101B16]'
+              }`}
+            >
+              {photoBusy ? (
+                <Loader2 className="w-7 h-7 animate-spin text-[#5B21B6]" aria-hidden="true" />
+              ) : draft.photoUrl ? (
+                <img src={draft.photoUrl} alt="Profile preview" className="w-full h-full object-cover object-top" />
               ) : (
                 <User className="w-9 h-9" aria-hidden="true" />
               )}
@@ -665,22 +656,52 @@ export const TeamRosterManager: React.FC<TeamRosterManagerProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={photoBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#B9F6CA] hover:bg-[#9ef0b5] text-[#101B16] text-xs font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#B9F6CA] hover:bg-[#9ef0b5] text-[#101B16] text-xs font-bold transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-wait"
                 >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{draft.photoUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                  {photoBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{photoBusy ? 'Removing BG...' : draft.photoUrl ? 'Change Photo' : 'Upload Photo'}</span>
                 </button>
+                {!photoBusy && photoCutoutUrl && photoOriginalUrl && photoCutoutUrl !== photoOriginalUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (photoStatus === 'cutout') {
+                        setDraft((prev) => ({ ...prev, photoUrl: photoOriginalUrl }));
+                        setPhotoStatus('original');
+                      } else {
+                        setDraft((prev) => ({ ...prev, photoUrl: photoCutoutUrl }));
+                        setPhotoStatus('cutout');
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-full bg-[#EDE9FE] hover:bg-[#DDD6FE] text-[#5B21B6] text-xs font-semibold cursor-pointer"
+                  >
+                    {photoStatus === 'cutout' ? 'Use Original' : 'Remove BG'}
+                  </button>
+                )}
                 {draft.photoUrl && (
                   <button
                     type="button"
-                    onClick={() => setDraft((prev) => ({ ...prev, photoUrl: '' }))}
+                    onClick={() => {
+                      setDraft((prev) => ({ ...prev, photoUrl: '' }));
+                      setPhotoCutoutUrl('');
+                      setPhotoOriginalUrl('');
+                      setPhotoStatus('none');
+                    }}
                     className="px-3.5 py-2 rounded-full bg-[#F4F6F4] hover:bg-[#e5eae5] text-[#101B16] text-xs font-semibold cursor-pointer"
                   >
                     Remove Photo
                   </button>
                 )}
               </div>
+              <p className="text-[11px] text-[#101B16]/55">
+                Background is removed automatically to a clean transparent PNG cutout.
+              </p>
               {photoError && <p className="text-xs text-red-700">{photoError}</p>}
             </div>
           </div>
